@@ -12,6 +12,7 @@ import nl.sielcken.launcheroo.apps.App
 import nl.sielcken.launcheroo.apps.AppRepository
 import nl.sielcken.launcheroo.data.LaunchHistory
 import nl.sielcken.launcheroo.data.jsonStore
+import nl.sielcken.launcheroo.home.HomeLayout
 
 /** Holds what must outlive the activity, so returning home never reloads the app list. */
 class LauncherApp : Application() {
@@ -23,6 +24,17 @@ class LauncherApp : Application() {
     }
     val history: StateFlow<LaunchHistory> by lazy {
         historyStore.data.stateIn(scope, SharingStarted.Eagerly, LaunchHistory())
+    }
+
+    private val layoutStore by lazy {
+        jsonStore(this, scope, "home-layout.json", HomeLayout.serializer(), HomeLayout())
+    }
+
+    /** Null until it has been read from disk. */
+    val layout: StateFlow<HomeLayout?> by lazy { layoutStore.data.stateIn(scope, SharingStarted.Eagerly, null) }
+
+    fun updateLayout(change: (HomeLayout) -> HomeLayout) {
+        scope.launch { layoutStore.updateData { change(it) } }
     }
 
     fun recordLaunch(app: App) {

@@ -6,7 +6,6 @@ enum class SwipeAction { NONE, SEARCH, DRAWER, NOTIFICATIONS }
 data class HomeSettings(
     val columns: Int = 4,
     val rows: Int = 7,
-    val pages: Int = 3,
     val dockIcons: Int = 5,
     val iconScale: Float = 1.25f,
     val labelSizeSp: Float = 13f,

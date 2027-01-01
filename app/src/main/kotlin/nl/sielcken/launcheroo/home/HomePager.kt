@@ -117,6 +117,11 @@ class HomePager(context: Context, private val onScrolled: (Float) -> Unit) : Vie
         updateAccessibility()
     }
 
+    override fun onViewRemoved(child: View) {
+        super.onViewRemoved(child)
+        if (currentPage >= childCount) goToPage(childCount - 1, animate = false)
+    }
+
     /** Screen readers should only reach the page that is showing. */
     private fun updateAccessibility() {
         for (i in 0 until childCount) {

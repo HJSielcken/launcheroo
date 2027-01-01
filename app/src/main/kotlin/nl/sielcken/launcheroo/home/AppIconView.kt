@@ -17,7 +17,7 @@ import android.view.View
 @SuppressLint("ViewConstructor")
 class AppIconView(
     context: Context,
-    private val icon: Bitmap,
+    val icon: Bitmap,
     private val label: CharSequence,
     labelSizeSp: Float?,
 ) : View(context) {
@@ -38,6 +38,7 @@ class AppIconView(
     init {
         contentDescription = label
         isClickable = true
+        isLongClickable = true
         isFocusable = true
     }
 

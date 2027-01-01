@@ -79,6 +79,7 @@ class SearchOverlay(
     private val icons: IconStore,
     private val iconSize: Dp,
     private val onLaunch: LaunchFromView,
+    private val onLongPress: (App) -> Unit,
     private val onSearchStore: (String) -> Unit,
 ) : FrameLayout(context) {
 
@@ -166,7 +167,7 @@ class SearchOverlay(
                     modifier = Modifier.weight(1f, fill = false).testTag("search_results"),
                 ) {
                     items(shown, key = { it.id }) { app ->
-                        AppCell(app, icons, iconSize, onLaunch, Modifier.height(99.dp), labelLines = 2)
+                        AppCell(app, icons, iconSize, onLaunch, onLongPress, Modifier.height(99.dp), labelLines = 2)
                     }
                 }
             }

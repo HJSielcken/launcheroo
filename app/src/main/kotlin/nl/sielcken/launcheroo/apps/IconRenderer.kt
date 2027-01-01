@@ -21,7 +21,7 @@ class IconRenderer(private val sizePx: Int, private val densityDpi: Int) {
         return bitmap
     }
 
-    private companion object {
+    companion object {
         /** Matches the size of adaptive icons in the reference screenshots. */
         const val ADAPTIVE_SCALE = 0.863f
     }

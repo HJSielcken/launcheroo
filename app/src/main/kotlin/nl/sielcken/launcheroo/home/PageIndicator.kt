@@ -1,6 +1,5 @@
 package nl.sielcken.launcheroo.home
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -8,8 +7,8 @@ import android.graphics.Paint
 import android.view.View
 
 /** A thin line that shows the position between pages while swiping, then fades out. */
-@SuppressLint("ViewConstructor")
-class PageIndicator(context: Context, private val pageCount: Int) : View(context) {
+class PageIndicator(context: Context) : View(context) {
+    var pageCount = 1
     private val paint = Paint().apply { color = Color.WHITE }
     private var position = 0f
 

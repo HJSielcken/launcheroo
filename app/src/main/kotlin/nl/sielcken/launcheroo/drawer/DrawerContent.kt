@@ -73,6 +73,7 @@ fun DrawerContent(
     icons: IconStore,
     iconSize: Dp,
     onLaunch: LaunchFromView,
+    onLongPress: (App) -> Unit,
     onSearch: () -> Unit,
     pullToClose: NestedScrollConnection,
 ) {
@@ -101,7 +102,7 @@ fun DrawerContent(
             ) {
                 if (suggested.isNotEmpty()) {
                     items(suggested, key = { "suggested ${it.id}" }) { app ->
-                        AppCell(app, icons, iconSize, onLaunch, Modifier.height(CELL_HEIGHT))
+                        AppCell(app, icons, iconSize, onLaunch, onLongPress, Modifier.height(CELL_HEIGHT))
                     }
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().height(1.dp)
@@ -109,7 +110,7 @@ fun DrawerContent(
                     }
                 }
                 items(apps, key = { it.id }) { app ->
-                    AppCell(app, icons, iconSize, onLaunch, Modifier.height(CELL_HEIGHT))
+                    AppCell(app, icons, iconSize, onLaunch, onLongPress, Modifier.height(CELL_HEIGHT))
                 }
             }
             val headerItems = if (suggested.isEmpty()) 0 else suggested.size + 1

@@ -7,4 +7,15 @@
     <string name="tab_recent">Recent</string>
     <string name="tab_new">New/Updated</string>
     <string name="no_results">No apps found</string>
+    <string name="new_folder">Folder</string>
+    <string name="folder_options">Folder options</string>
+    <string name="edit_folder">Edit folder</string>
+    <string name="folder_name">Name</string>
+    <string name="swipe_opens_folder">Swipe up opens the folder</string>
+    <string name="tap_opens_first">Tap opens the first app</string>
+    <string name="remove">Remove</string>
+    <string name="app_info">App info</string>
+    <string name="uninstall">Uninstall</string>
+    <string name="done">Done</string>
+    <string name="cancel">Cancel</string>
 </resources>

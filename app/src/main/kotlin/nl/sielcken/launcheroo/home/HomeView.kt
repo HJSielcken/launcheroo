@@ -11,64 +11,58 @@ import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import nl.sielcken.launcheroo.R
-import nl.sielcken.launcheroo.apps.App
 import kotlin.math.roundToInt
 
-class HomeApp(val app: App, val icon: Bitmap)
+/** How an item looks right now. Items that compare equal keep their view. */
+data class ItemLook(val placed: PlacedItem, val icon: Bitmap, val label: String)
 
 /** The home pages above the dock, drawn straight on the wallpaper. */
 @SuppressLint("ViewConstructor")
 class HomeView(
     context: Context,
     private val settings: HomeSettings,
-    private val onScrolled: (Float) -> Unit,
-    private val onLaunch: (App, View, Rect) -> Unit,
-    private val onSwipe: SwipeHandler,
+    private val listener: Listener,
 ) : LinearLayout(context) {
 
-    /** Decides what a vertical swipe does, and receives the finger's movement if it follows it. */
-    interface SwipeHandler {
-        fun onSwipeStart(action: SwipeAction): Boolean
+    interface Listener {
+        fun onPageScrolled(position: Float)
+        fun onItemClick(item: PlacedItem, view: AppIconView)
+        fun onItemLongClick(item: PlacedItem, view: AppIconView)
+
+        /** A vertical swipe that started on [item], or on an empty spot. Return true to follow the finger. */
+        fun onSwipeStart(item: PlacedItem?, view: View?, up: Boolean, onDock: Boolean): Boolean
         fun onSwipeMove(dy: Float)
         fun onSwipeEnd(velocityY: Float)
     }
 
     val iconSizePx = dp(BASE_ICON_DP * settings.iconScale)
-    val grid = GridSize(settings.columns, settings.rows)
+    val grids = HomeGrids(GridSize(settings.columns, settings.rows), GridSize(settings.dockIcons, 1))
 
-    private val indicator = PageIndicator(context, settings.pages)
-    private val pages = List(settings.pages) { CellGridView(context, grid) }
+    private val indicator = PageIndicator(context)
     val pager = HomePager(context) {
         indicator.show(it)
-        onScrolled(it)
-    }.apply {
-        id = R.id.home_pager
-        pages.forEach(::addView)
-    }
-    private val dock = CellGridView(context, GridSize(settings.dockIcons, 1)).apply { id = R.id.dock }
+        listener.onPageScrolled(it)
+    }.apply { id = R.id.home_pager }
+    val dock = CellGridView(context, grids.dock).apply { id = R.id.dock }
+
+    private class Shown(val look: ItemLook, val view: View)
+
+    private val shown = HashMap<Long, Shown>()
 
     private val swipes = VerticalSwipes(
         context,
         object : VerticalSwipes.Listener {
-            override fun onSwipeStart(downY: Float, up: Boolean) = onSwipe.onSwipeStart(
-                when {
-                    !up -> settings.swipeDown
-                    downY >= dock.top -> settings.dockSwipeUp
-                    else -> settings.swipeUp
-                },
-            )
-            override fun onSwipeMove(dy: Float) = onSwipe.onSwipeMove(dy)
-            override fun onSwipeEnd(velocityY: Float) = onSwipe.onSwipeEnd(velocityY)
+            override fun onSwipeStart(downX: Float, downY: Float, up: Boolean): Boolean {
+                val x = downX.toInt()
+                val y = downY.toInt()
+                val item = shown.values.find { boundsOf(it.view).contains(x, y) && isOnScreen(it.look.placed) }
+                return listener.onSwipeStart(item?.look?.placed, item?.view, up, onDock = y >= dock.top)
+            }
+
+            override fun onSwipeMove(dy: Float) = listener.onSwipeMove(dy)
+            override fun onSwipeEnd(velocityY: Float) = listener.onSwipeEnd(velocityY)
         },
     )
-
-    override fun onInterceptTouchEvent(event: MotionEvent) = swipes.onTouch(event)
-
-    @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        swipes.onTouch(event)
-        return true
-    }
 
     init {
         orientation = VERTICAL
@@ -80,19 +74,69 @@ class HomeView(
         addView(dock, LayoutParams(LayoutParams.MATCH_PARENT, iconSizePx + 2 * dp(DOCK_PADDING_DP)))
     }
 
-    fun show(layout: StarterLayout<HomeApp>) {
-        pages.forEach { it.removeAllViews() }
-        dock.removeAllViews()
-        layout.home.forEach { (app, area) -> pages.first().addItem(iconView(app, settings.labelSizeSp), area) }
-        layout.dock.forEachIndexed { index, app ->
-            dock.addItem(iconView(app, labelSizeSp = null), CellArea(index * UNITS_PER_CELL, 0))
+    /** Shows [looks], changing only the views that are different from what is on screen. */
+    fun show(pages: Int, looks: List<ItemLook>) {
+        indicator.pageCount = pages
+        while (pager.childCount < pages) pager.addView(CellGridView(context, grids.page))
+        while (pager.childCount > pages) pager.removeViewAt(pager.childCount - 1)
+
+        val ids = looks.mapTo(HashSet()) { it.placed.id }
+        shown.entries.removeIf { (id, item) -> (id !in ids).also { if (it) remove(item.view) } }
+        for (look in looks) {
+            val page = gridOf(look.placed.page) ?: continue
+            val current = shown[look.placed.id]
+            val sameLook = current != null && current.look.icon === look.icon && current.look.label == look.label &&
+                current.look.placed.item == look.placed.item && (current.look.placed.page == DOCK) == (look.placed.page == DOCK)
+            val view = if (sameLook) current.view else createView(look).also { current?.let { old -> remove(old.view) } }
+            shown[look.placed.id] = Shown(look, view)
+            view.visibility = VISIBLE
+            page.place(view, look.placed.area)
         }
     }
 
-    private fun iconView(app: HomeApp, labelSizeSp: Float?): View =
-        AppIconView(context, app.icon, app.app.label, labelSizeSp).apply {
-            setOnClickListener { onLaunch(app.app, this, iconBounds) }
+    fun viewOf(id: Long): View? = shown[id]?.view
+
+    fun gridOf(page: Int): CellGridView? =
+        if (page == DOCK) dock else pager.getChildAt(page) as CellGridView?
+
+    /** Bounds of a descendant, relative to this view. */
+    fun boundsOf(view: View) = Rect(0, 0, view.width, view.height).also { offsetDescendantRectToMyCoords(view, it) }
+
+    /** The cell position under a point in this view. */
+    fun pointAt(x: Float, y: Float): DragPoint {
+        val page = if (y >= dock.top) DOCK else pager.currentPage
+        val grid = grids.of(page)
+        val area = boundsOf(if (page == DOCK) dock else pager)
+        return DragPoint(
+            page,
+            (x - area.left) / area.width() * grid.columns,
+            (y - area.top) / area.height() * grid.rows,
+        )
+    }
+
+    private fun isOnScreen(item: PlacedItem) = item.page == DOCK || item.page == pager.currentPage
+
+    private fun remove(view: View) = (view.parent as? CellGridView)?.removeView(view)
+
+    private fun createView(look: ItemLook): View {
+        val id = look.placed.id
+        val labelSize = settings.labelSizeSp.takeIf { look.placed.page != DOCK }
+        return AppIconView(context, look.icon, look.label, labelSize).apply {
+            setOnClickListener { shown[id]?.let { listener.onItemClick(it.look.placed, this) } }
+            setOnLongClickListener {
+                shown[id]?.let { listener.onItemLongClick(it.look.placed, this) }
+                true
+            }
         }
+    }
+
+    override fun onInterceptTouchEvent(event: MotionEvent) = swipes.onTouch(event)
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        swipes.onTouch(event)
+        return true
+    }
 
     override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
         val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())

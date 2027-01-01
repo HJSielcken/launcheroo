@@ -29,6 +29,7 @@ class DrawerSheet(
     icons: IconStore,
     iconSize: Dp,
     onLaunch: LaunchFromView,
+    onLongPress: (App) -> Unit,
     onSearch: () -> Unit,
 ) : FrameLayout(context) {
 
@@ -44,7 +45,7 @@ class DrawerSheet(
         addView(
             ComposeView(context).apply {
                 setContent {
-                    DrawerContent(apps, history, icons, iconSize, onLaunch, onSearch, pullToClose)
+                    DrawerContent(apps, history, icons, iconSize, onLaunch, onLongPress, onSearch, pullToClose)
                 }
             },
         )

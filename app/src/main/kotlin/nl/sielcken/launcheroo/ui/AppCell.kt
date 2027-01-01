@@ -3,7 +3,7 @@ package nl.sielcken.launcheroo.ui
 import android.graphics.Typeface
 import android.view.View
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -48,6 +48,7 @@ fun AppCell(
     icons: IconStore,
     iconSize: Dp,
     onLaunch: LaunchFromView,
+    onLongPress: (App) -> Unit,
     modifier: Modifier = Modifier,
     labelLines: Int = 1,
 ) {
@@ -56,15 +57,19 @@ fun AppCell(
     var bounds by remember { mutableStateOf(Rect.Zero) }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier.clickable {
-            onLaunch(
-                app,
-                view,
-                android.graphics.Rect(
-                    bounds.left.toInt(), bounds.top.toInt(), bounds.right.toInt(), bounds.bottom.toInt(),
-                ),
-            )
-        },
+        modifier = modifier.combinedClickable(
+            hapticFeedbackEnabled = false, // The drag layer gives its own feedback.
+            onLongClick = { onLongPress(app) },
+            onClick = {
+                onLaunch(
+                    app,
+                    view,
+                    android.graphics.Rect(
+                        bounds.left.toInt(), bounds.top.toInt(), bounds.right.toInt(), bounds.bottom.toInt(),
+                    ),
+                )
+            },
+        ),
     ) {
         Spacer(Modifier.height(4.dp))
         val iconModifier = Modifier.size(iconSize).onGloballyPositioned { bounds = it.boundsInRoot() }

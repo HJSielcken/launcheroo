@@ -1,6 +1,7 @@
 package nl.sielcken.launcheroo.home
 
 import android.content.Context
+import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
 
@@ -9,7 +10,23 @@ class CellGridView(context: Context, private val grid: GridSize) : ViewGroup(con
 
     private class CellParams(val area: CellArea) : LayoutParams(MATCH_PARENT, MATCH_PARENT)
 
-    fun addItem(view: View, area: CellArea) = addView(view, CellParams(area))
+    /** Adds [view], or moves it when it is already here. */
+    fun place(view: View, area: CellArea) {
+        if (view.parent !== this) {
+            (view.parent as? ViewGroup)?.removeView(view)
+            addView(view, CellParams(area))
+        } else if ((view.layoutParams as CellParams).area != area) {
+            view.layoutParams = CellParams(area)
+        }
+    }
+
+    /** Where [area] is, in pixels. */
+    fun boundsOf(area: CellArea) = Rect(
+        gridLine(area.x, grid.unitsX, width),
+        gridLine(area.y, grid.unitsY, height),
+        gridLine(area.x + area.width, grid.unitsX, width),
+        gridLine(area.y + area.height, grid.unitsY, height),
+    )
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)

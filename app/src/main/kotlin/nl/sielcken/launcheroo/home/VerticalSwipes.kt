@@ -11,7 +11,7 @@ class VerticalSwipes(context: Context, private val listener: Listener) {
 
     interface Listener {
         /** A vertical swipe was recognised. Return true to receive [onSwipeMove] and [onSwipeEnd]. */
-        fun onSwipeStart(downY: Float, up: Boolean): Boolean
+        fun onSwipeStart(downX: Float, downY: Float, up: Boolean): Boolean
         fun onSwipeMove(dy: Float)
         fun onSwipeEnd(velocityY: Float)
     }
@@ -43,7 +43,7 @@ class VerticalSwipes(context: Context, private val listener: Listener) {
                 if (!swiping && abs(dy) > touchSlop && abs(dy) > abs(event.x - downX)) {
                     swiping = true
                     lastY = event.y
-                    following = listener.onSwipeStart(downY, up = dy < 0)
+                    following = listener.onSwipeStart(downX, downY, up = dy < 0)
                 } else if (following) {
                     listener.onSwipeMove(event.y - lastY)
                     lastY = event.y
