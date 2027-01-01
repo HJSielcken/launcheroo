@@ -62,7 +62,6 @@ import nl.sielcken.launcheroo.search.appsForTab
 import nl.sielcken.launcheroo.ui.AccentColor
 import nl.sielcken.launcheroo.ui.AppCell
 import nl.sielcken.launcheroo.ui.LaunchFromView
-import nl.sielcken.launcheroo.ui.PanelColor
 import kotlin.math.roundToInt
 
 @Composable
@@ -102,7 +101,6 @@ fun DrawerContent(
     Column(
         Modifier
             .fillMaxSize()
-            .background(PanelColor)
             .systemBarsPadding()
             .nestedScroll(pullToClose)
             .semantics { testTagsAsResourceId = true },

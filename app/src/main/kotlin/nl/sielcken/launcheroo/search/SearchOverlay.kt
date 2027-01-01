@@ -4,6 +4,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.view.WindowInsets
 import android.widget.FrameLayout
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.EaseInOutSine
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,10 +39,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -65,6 +70,7 @@ import nl.sielcken.launcheroo.ui.AccentColor
 import nl.sielcken.launcheroo.ui.AppCell
 import nl.sielcken.launcheroo.ui.LaunchFromView
 import nl.sielcken.launcheroo.ui.PanelColor
+import kotlin.math.roundToInt
 
 private const val COLUMNS = 5
 private const val TAB_APPS = 10
@@ -102,8 +108,9 @@ class SearchOverlay(
         animate().cancel()
         visibility = VISIBLE
         alpha = 0f
-        translationY = -SLIDE_DP * resources.displayMetrics.density
-        animate().alpha(1f).translationY(0f).setDuration(OPEN_MS).withEndAction(null)
+        scaleX = 1f
+        scaleY = 1f
+        animate().alpha(1f).setDuration(FADE_MS).withEndAction(null)
     }
 
     fun close(animate: Boolean = true) {
@@ -113,7 +120,9 @@ class SearchOverlay(
         clearFocus()
         animate().cancel()
         if (animate) {
-            animate().alpha(0f).setDuration(CLOSE_MS).withEndAction { visibility = INVISIBLE }
+            pivotX = width / 2f
+            pivotY = 0f
+            animate().alpha(0f).scaleX(0.8f).scaleY(0.8f).setDuration(CLOSE_MS).withEndAction { visibility = INVISIBLE }
         } else {
             visibility = INVISIBLE
         }
@@ -152,20 +161,35 @@ class SearchOverlay(
                         onLaunch(it, view, android.graphics.Rect(0, 0, view.width, view.height))
                     }
                 })
-                if (query.isBlank()) Tabs()
-                if (shown.isEmpty() && query.isNotBlank()) {
-                    BasicText(
-                        stringResource(R.string.no_results),
-                        style = TextStyle(color = Color.Gray, fontSize = 16.sp),
-                        modifier = Modifier.padding(16.dp),
-                    )
+                // The field is there at once; everything below it rolls out.
+                val unrolled = remember { Animatable(0f) }
+                LaunchedEffect(timesOpened) {
+                    unrolled.snapTo(0f)
+                    unrolled.animateTo(1f, tween(UNROLL_MS, UNROLL_DELAY_MS, EaseInOutSine))
                 }
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(COLUMNS),
-                    modifier = Modifier.weight(1f, fill = false).testTag("search_results"),
+                Column(
+                    Modifier.weight(1f, fill = false).clipToBounds().layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        layout(placeable.width, (placeable.height * unrolled.value).roundToInt()) {
+                            placeable.place(0, 0)
+                        }
+                    },
                 ) {
-                    items(shown, key = { it.id }) { app ->
-                        AppCell(app, icons, onLaunch, onLongPress, Modifier.height(99.dp), labelLines = 2)
+                    if (query.isBlank()) Tabs()
+                    if (shown.isEmpty() && query.isNotBlank()) {
+                        BasicText(
+                            stringResource(R.string.no_results),
+                            style = TextStyle(color = Color.Gray, fontSize = 16.sp),
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    }
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(COLUMNS),
+                        modifier = Modifier.weight(1f, fill = false).testTag("search_results"),
+                    ) {
+                        items(shown, key = { it.id }) { app ->
+                            AppCell(app, icons, onLaunch, onLongPress, Modifier.height(99.dp), labelLines = 2)
+                        }
                     }
                 }
             }
@@ -245,8 +269,10 @@ class SearchOverlay(
     }
 
     private companion object {
-        const val OPEN_MS = 150L
-        const val CLOSE_MS = 100L
-        const val SLIDE_DP = 24f
+        // Measured in Nova Launcher.
+        const val FADE_MS = 85L
+        const val UNROLL_DELAY_MS = 125
+        const val UNROLL_MS = 260
+        const val CLOSE_MS = 60L
     }
 }

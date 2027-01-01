@@ -12,6 +12,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +22,7 @@ import nl.sielcken.launcheroo.data.LaunchHistory
 import nl.sielcken.launcheroo.home.HomeLayout
 import nl.sielcken.launcheroo.settings.Settings
 import nl.sielcken.launcheroo.ui.LaunchFromView
+import nl.sielcken.launcheroo.ui.PanelColor
 import kotlin.math.abs
 import kotlin.math.pow
 
@@ -42,6 +44,7 @@ class DrawerSheet(
 ) : FrameLayout(context) {
 
     private val flingVelocity = FLING_DP_PER_SECOND * resources.displayMetrics.density
+    private val content = ComposeView(context)
     private var animator: ValueAnimator? = null
 
     var isOpen = false
@@ -50,8 +53,9 @@ class DrawerSheet(
     init {
         visibility = INVISIBLE
         isClickable = true // Touches never reach the home screen behind it.
+        setBackgroundColor(PanelColor.toArgb())
         addView(
-            ComposeView(context).apply {
+            content.apply {
                 setContent {
                     val columns = settings.collectAsState().value.drawerColumns
                     DrawerContent(
@@ -80,11 +84,12 @@ class DrawerSheet(
         moveTo((translationY + dy).coerceIn(0f, height.toFloat()))
     }
 
-    /** The drawer fades in while it starts to come up. */
+    /** The background fades in while it starts to come up; the apps follow from about halfway. */
     private fun moveTo(y: Float) {
         translationY = y
         val progress = if (height > 0) 1 - y / height else 0f
         alpha = (progress * 2.5f).coerceAtMost(1f)
+        content.alpha = ((progress - 0.35f) * 3).coerceIn(0f, 1f)
         onProgress(progress)
     }
 
@@ -113,7 +118,11 @@ class DrawerSheet(
         // A cubic curve starts at three times its average speed, so the drawer leaves the finger at the same speed.
         val matchingFinger = if (abs(velocityY) > flingVelocity) (3000 * distance / abs(velocityY)).toLong() else OPEN_MS
         animator = ValueAnimator.ofFloat(translationY, target).apply {
-            duration = if (velocityY == 0f && !open) CLOSE_MS else matchingFinger.coerceIn(OPEN_MS, SLOWEST_MS)
+            duration = when {
+                open -> matchingFinger.coerceIn(FASTEST_OPEN_MS, SLOWEST_MS)
+                velocityY == 0f -> CLOSE_MS
+                else -> matchingFinger.coerceIn(FASTEST_CLOSE_MS, SLOWEST_MS)
+            }
             interpolator = if (velocityY == 0f && !open) CLOSE_CURVE else EASE_OUT
             addUpdateListener {
                 val value = it.animatedValue as Float
@@ -155,6 +164,8 @@ class DrawerSheet(
         // Measured in Nova Launcher.
         const val FLING_DP_PER_SECOND = 1150f
         const val OPEN_MS = 300L
+        const val FASTEST_OPEN_MS = 240L
+        const val FASTEST_CLOSE_MS = 80L
         const val SLOWEST_MS = 500L
         const val CLOSE_MS = 320L
         val EASE_OUT = Interpolator { t -> 1 - (1 - t).pow(3) }
