@@ -1,0 +1,65 @@
+package nl.sielcken.launcheroo.home
+
+import android.content.Context
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.ViewConfiguration
+import kotlin.math.abs
+
+/** Recognises vertical swipes that start anywhere on home, including on top of an icon. */
+class VerticalSwipes(context: Context, private val listener: Listener) {
+
+    interface Listener {
+        /** A vertical swipe was recognised. Return true to receive [onSwipeMove] and [onSwipeEnd]. */
+        fun onSwipeStart(downY: Float, up: Boolean): Boolean
+        fun onSwipeMove(dy: Float)
+        fun onSwipeEnd(velocityY: Float)
+    }
+
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private var velocityTracker: VelocityTracker? = null
+    private var downX = 0f
+    private var downY = 0f
+    private var lastY = 0f
+    private var swiping = false
+    private var following = false
+
+    /** Feed every touch event. Returns true once the swipe belongs to this detector. */
+    fun onTouch(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                swiping = false
+                following = false
+                velocityTracker?.recycle()
+                velocityTracker = VelocityTracker.obtain()
+                velocityTracker?.addMovement(event)
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                velocityTracker?.addMovement(event)
+                val dy = event.y - downY
+                if (!swiping && abs(dy) > touchSlop && abs(dy) > abs(event.x - downX)) {
+                    swiping = true
+                    lastY = event.y
+                    following = listener.onSwipeStart(downY, up = dy < 0)
+                } else if (following) {
+                    listener.onSwipeMove(event.y - lastY)
+                    lastY = event.y
+                }
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (following) {
+                    velocityTracker?.computeCurrentVelocity(1000)
+                    listener.onSwipeEnd(velocityTracker?.yVelocity ?: 0f)
+                }
+                following = false
+                velocityTracker?.recycle()
+                velocityTracker = null
+            }
+        }
+        return swiping
+    }
+}

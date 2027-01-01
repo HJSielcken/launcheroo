@@ -4,9 +4,12 @@ import android.content.Intent
 import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import nl.sielcken.launcheroo.home.HomePager
 import org.junit.After
 import org.junit.Before
@@ -14,6 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 @RunWith(AndroidJUnit4::class)
@@ -75,6 +79,45 @@ class HomeScreenTest {
         waitUntil("another app is in front", onMain = false) { device.currentPackageName != own }
         assertNotEquals(own, device.currentPackageName)
     }
+
+    @Test
+    fun swipingUpOnHomeOpensSearchReadyToType() {
+        swipeUp(fromY = device.displayHeight / 2)
+        val field = device.wait(Until.findObject(By.res("search_field")), 5_000)
+        assertNotNull(field, "The search field did not appear")
+        waitUntil("the keyboard is showing") {
+            activity.window.decorView.rootWindowInsets.isVisible(WindowInsets.Type.ime())
+        }
+        assertTrue(device.findObject(By.res("search_field")).isFocused)
+        device.pressBack() // Hides the keyboard.
+        device.pressBack()
+        assertTrue(device.wait(Until.gone(By.res("search_field")), 5_000), "Back did not close search")
+    }
+
+    @Test
+    fun swipingUpOnTheDockOpensTheDrawer() {
+        swipeUp(fromY = dockCenterY())
+        assertNotNull(device.wait(Until.findObject(By.res("drawer_apps")), 5_000), "The drawer did not open")
+        device.pressBack()
+        assertTrue(device.wait(Until.gone(By.res("drawer_apps")), 5_000), "Back did not close the drawer")
+    }
+
+    @Test
+    fun swipingDownOpensNotifications() {
+        val x = device.displayWidth / 2
+        device.swipe(x, device.displayHeight / 4, x, device.displayHeight * 3 / 4, 10)
+        val shade = By.res("com.android.systemui", "notification_stack_scroller")
+        val opened = device.wait(Until.hasObject(shade), 5_000)
+        device.pressBack()
+        assertTrue(opened, "The notification panel did not open")
+    }
+
+    private fun swipeUp(fromY: Int) {
+        val x = device.displayWidth / 2
+        device.swipe(x, fromY, x, device.displayHeight / 6, 10)
+    }
+
+    private fun dockCenterY() = Rect().also { dock.getBoundsOnScreenCompat(it) }.centerY()
 
     private fun View.getBoundsOnScreenCompat(out: Rect) {
         val position = IntArray(2).also(::getLocationOnScreen)

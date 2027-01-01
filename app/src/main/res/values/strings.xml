@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Launcheroo</string>
+    <string name="search_apps">Search apps</string>
+    <string name="search_play_store">Search the Play Store</string>
+    <string name="tab_frequent">Frequent</string>
+    <string name="tab_recent">Recent</string>
+    <string name="tab_new">New/Updated</string>
+    <string name="no_results">No apps found</string>
 </resources>

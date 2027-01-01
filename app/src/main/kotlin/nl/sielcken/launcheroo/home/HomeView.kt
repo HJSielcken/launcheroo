@@ -2,17 +2,19 @@ package nl.sielcken.launcheroo.home
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.pm.LauncherActivityInfo
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import nl.sielcken.launcheroo.R
+import nl.sielcken.launcheroo.apps.App
 import kotlin.math.roundToInt
 
-class HomeApp(val info: LauncherActivityInfo, val icon: Bitmap)
+class HomeApp(val app: App, val icon: Bitmap)
 
 /** The home pages above the dock, drawn straight on the wallpaper. */
 @SuppressLint("ViewConstructor")
@@ -20,8 +22,16 @@ class HomeView(
     context: Context,
     private val settings: HomeSettings,
     private val onScrolled: (Float) -> Unit,
-    private val onLaunch: (LauncherActivityInfo, AppIconView) -> Unit,
+    private val onLaunch: (App, View, Rect) -> Unit,
+    private val onSwipe: SwipeHandler,
 ) : LinearLayout(context) {
+
+    /** Decides what a vertical swipe does, and receives the finger's movement if it follows it. */
+    interface SwipeHandler {
+        fun onSwipeStart(action: SwipeAction): Boolean
+        fun onSwipeMove(dy: Float)
+        fun onSwipeEnd(velocityY: Float)
+    }
 
     val iconSizePx = dp(BASE_ICON_DP * settings.iconScale)
     val grid = GridSize(settings.columns, settings.rows)
@@ -36,6 +46,29 @@ class HomeView(
         pages.forEach(::addView)
     }
     private val dock = CellGridView(context, GridSize(settings.dockIcons, 1)).apply { id = R.id.dock }
+
+    private val swipes = VerticalSwipes(
+        context,
+        object : VerticalSwipes.Listener {
+            override fun onSwipeStart(downY: Float, up: Boolean) = onSwipe.onSwipeStart(
+                when {
+                    !up -> settings.swipeDown
+                    downY >= dock.top -> settings.dockSwipeUp
+                    else -> settings.swipeUp
+                },
+            )
+            override fun onSwipeMove(dy: Float) = onSwipe.onSwipeMove(dy)
+            override fun onSwipeEnd(velocityY: Float) = onSwipe.onSwipeEnd(velocityY)
+        },
+    )
+
+    override fun onInterceptTouchEvent(event: MotionEvent) = swipes.onTouch(event)
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        swipes.onTouch(event)
+        return true
+    }
 
     init {
         orientation = VERTICAL
@@ -57,8 +90,8 @@ class HomeView(
     }
 
     private fun iconView(app: HomeApp, labelSizeSp: Float?): View =
-        AppIconView(context, app.icon, app.info.label, labelSizeSp).apply {
-            setOnClickListener { onLaunch(app.info, this) }
+        AppIconView(context, app.icon, app.app.label, labelSizeSp).apply {
+            setOnClickListener { onLaunch(app.app, this, iconBounds) }
         }
 
     override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {

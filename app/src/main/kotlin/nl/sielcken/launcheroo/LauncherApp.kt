@@ -1,9 +1,31 @@
 package nl.sielcken.launcheroo
 
 import android.app.Application
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import nl.sielcken.launcheroo.apps.App
 import nl.sielcken.launcheroo.apps.AppRepository
+import nl.sielcken.launcheroo.data.LaunchHistory
+import nl.sielcken.launcheroo.data.jsonStore
 
 /** Holds what must outlive the activity, so returning home never reloads the app list. */
 class LauncherApp : Application() {
-    val apps: AppRepository by lazy { AppRepository(this) }
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val apps: AppRepository by lazy { AppRepository(this, scope) }
+
+    private val historyStore by lazy {
+        jsonStore(this, scope, "launch-history.json", LaunchHistory.serializer(), LaunchHistory())
+    }
+    val history: StateFlow<LaunchHistory> by lazy {
+        historyStore.data.stateIn(scope, SharingStarted.Eagerly, LaunchHistory())
+    }
+
+    fun recordLaunch(app: App) {
+        scope.launch { historyStore.updateData { it.afterLaunch(app.id, System.currentTimeMillis()) } }
+    }
 }
