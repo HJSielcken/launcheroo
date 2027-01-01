@@ -41,6 +41,7 @@ class DrawerSheet(
     onLongPress: (App) -> Unit,
     onOpenFolder: (Long, Rect) -> Unit,
     onSearch: () -> Unit,
+    onSettings: () -> Unit,
 ) : FrameLayout(context) {
 
     private val flingVelocity = FLING_DP_PER_SECOND * resources.displayMetrics.density
@@ -59,7 +60,8 @@ class DrawerSheet(
                 setContent {
                     val columns = settings.collectAsState().value.drawerColumns
                     DrawerContent(
-                        apps, history, layout, icons, columns, onLaunch, onLongPress, onOpenFolder, onSearch, pullToClose,
+                        apps, history, layout, icons, columns, onLaunch, onLongPress, onOpenFolder, onSearch, onSettings,
+                        pullToClose,
                     )
                 }
             },

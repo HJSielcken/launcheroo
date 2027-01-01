@@ -1,5 +1,6 @@
 package nl.sielcken.launcheroo.settings
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -7,14 +8,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Slider
@@ -24,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -31,15 +38,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -50,6 +63,7 @@ import kotlinx.coroutines.withContext
 import nl.sielcken.launcheroo.R
 import nl.sielcken.launcheroo.apps.App
 import nl.sielcken.launcheroo.apps.installedIconPacks
+import nl.sielcken.launcheroo.ui.AccentColor
 import nl.sielcken.launcheroo.ui.PanelColor
 import kotlin.math.roundToInt
 
@@ -59,67 +73,129 @@ class SettingsImport(val canUndo: Flow<Boolean>, val onImport: () -> Unit, val o
 /** The number of home pages is part of the layout, not of the settings. */
 class SettingsPages(val count: Flow<Int>, val onChange: (Int) -> Unit)
 
+/** One row. [related] are words that also find it. */
+private class Setting(val group: Int, val name: Int, val related: Int, val row: @Composable () -> Unit)
+
 @Composable
 fun SettingsPanel(
     settingsFlow: StateFlow<Settings>,
     appFlow: StateFlow<List<App>?>,
     pages: SettingsPages,
     novaImport: SettingsImport,
+    query: String,
+    onQuery: (String) -> Unit,
+    onSearching: (Boolean) -> Unit,
     onChange: ((Settings) -> Settings) -> Unit,
     onDone: () -> Unit,
 ) {
     val settings by settingsFlow.collectAsState()
     val apps = appFlow.collectAsState().value.orEmpty()
     val pageCount by pages.count.collectAsState(1)
+    val canUndo by novaImport.canUndo.collectAsState(false)
+
+    val all = listOfNotNull(
+        Setting(R.string.home_screen, R.string.columns, R.string.find_columns) {
+            Stepper(R.string.columns, settings.columns, Settings.COLUMNS) { n -> onChange { it.copy(columns = n) } }
+        },
+        Setting(R.string.home_screen, R.string.rows, R.string.find_rows) {
+            Stepper(R.string.rows, settings.rows, Settings.ROWS) { n -> onChange { it.copy(rows = n) } }
+        },
+        Setting(R.string.home_screen, R.string.pages, R.string.find_pages) {
+            Stepper(R.string.pages, pageCount, 1..Settings.MAX_PAGES, pages.onChange)
+        },
+        Setting(R.string.home_screen, R.string.app_names, R.string.find_app_names) {
+            Toggle(R.string.app_names, settings.homeLabels) { on -> onChange { it.copy(homeLabels = on) } }
+        },
+        Setting(R.string.icons, R.string.icon_pack, R.string.find_icon_pack) {
+            IconPackRow(settings.iconPack) { pack -> onChange { it.copy(iconPack = pack) } }
+        },
+        Setting(R.string.icons, R.string.icon_size, R.string.find_icon_size) {
+            IconSizeRow(settings.iconPercent) { percent -> onChange { it.copy(iconPercent = percent) } }
+        },
+        Setting(R.string.dock_and_drawer, R.string.dock_icons, R.string.find_dock_icons) {
+            Stepper(R.string.dock_icons, settings.dockIcons, Settings.DOCK_ICONS) { n ->
+                onChange { it.copy(dockIcons = n) }
+            }
+        },
+        Setting(R.string.dock_and_drawer, R.string.drawer_columns, R.string.find_drawer_columns) {
+            Stepper(R.string.drawer_columns, settings.drawerColumns, Settings.DRAWER_COLUMNS) { n ->
+                onChange { it.copy(drawerColumns = n) }
+            }
+        },
+        Setting(R.string.gestures, R.string.swipe_up, R.string.find_swipe_up) {
+            SwipeRow(R.string.swipe_up, settings.swipeUp, apps) { swipe -> onChange { it.copy(swipeUp = swipe) } }
+        },
+        Setting(R.string.gestures, R.string.swipe_down, R.string.find_swipe_down) {
+            SwipeRow(R.string.swipe_down, settings.swipeDown, apps) { swipe -> onChange { it.copy(swipeDown = swipe) } }
+        },
+        Setting(R.string.gestures, R.string.dock_swipe_up, R.string.find_dock_swipe_up) {
+            SwipeRow(R.string.dock_swipe_up, settings.dockSwipeUp, apps) { swipe ->
+                onChange { it.copy(dockSwipeUp = swipe) }
+            }
+        },
+        Setting(R.string.nova_launcher, R.string.import_nova, R.string.find_import) {
+            SettingRow(stringResource(R.string.import_nova), Modifier.clickable(onClick = novaImport.onImport))
+        },
+        if (canUndo) {
+            Setting(R.string.nova_launcher, R.string.undo_import, R.string.find_undo) {
+                SettingRow(stringResource(R.string.undo_import), Modifier.clickable(onClick = novaImport.onUndo))
+            }
+        } else null,
+    )
+    val resources = LocalResources.current
+    val found = fuzzySearch(all, query, { resources.getString(it.name) }, { resources.getString(it.related) })
 
     Column(
         Modifier
             .fillMaxSize()
             .background(PanelColor, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
             .navigationBarsPadding()
+            .imePadding()
             .semantics { testTagsAsResourceId = true },
     ) {
-        Row(Modifier.padding(start = 24.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.settings), Modifier.weight(1f), Color.White, fontSize = 20.sp)
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            SearchField(query, onQuery, onSearching, Modifier.weight(1f))
             TextButton(onDone) { Text(stringResource(R.string.done)) }
         }
         Column(Modifier.verticalScroll(rememberScrollState()).testTag("settings_list")) {
-            Header(R.string.home_screen)
-            Stepper(R.string.columns, settings.columns, Settings.COLUMNS) { n -> onChange { it.copy(columns = n) } }
-            Stepper(R.string.rows, settings.rows, Settings.ROWS) { n -> onChange { it.copy(rows = n) } }
-            Stepper(R.string.pages, pageCount, 1..Settings.MAX_PAGES, pages.onChange)
-            Toggle(R.string.app_names, settings.homeLabels) { on -> onChange { it.copy(homeLabels = on) } }
-
-            Header(R.string.icons)
-            IconPackRow(settings.iconPack) { pack -> onChange { it.copy(iconPack = pack) } }
-            IconSizeRow(settings.iconPercent) { percent -> onChange { it.copy(iconPercent = percent) } }
-
-            Header(R.string.dock_and_drawer)
-            Stepper(R.string.dock_icons, settings.dockIcons, Settings.DOCK_ICONS) { n ->
-                onChange { it.copy(dockIcons = n) }
+            found.forEachIndexed { index, setting ->
+                // Results are in order of relevance, so groups only make sense in the full list.
+                if (query.isBlank() && setting.group != found.getOrNull(index - 1)?.group) Header(setting.group)
+                key(setting.name) { setting.row() }
             }
-            Stepper(R.string.drawer_columns, settings.drawerColumns, Settings.DRAWER_COLUMNS) { n ->
-                onChange { it.copy(drawerColumns = n) }
-            }
-
-            Header(R.string.gestures)
-            SwipeRow(R.string.swipe_up, settings.swipeUp, apps) { swipe -> onChange { it.copy(swipeUp = swipe) } }
-            SwipeRow(R.string.swipe_down, settings.swipeDown, apps) { swipe -> onChange { it.copy(swipeDown = swipe) } }
-            SwipeRow(R.string.dock_swipe_up, settings.dockSwipeUp, apps) { swipe ->
-                onChange { it.copy(dockSwipeUp = swipe) }
-            }
-
-            Header(R.string.nova_launcher)
-            SettingRow(
-                stringResource(R.string.import_nova),
-                Modifier.clickable(onClick = novaImport.onImport),
-                value = stringResource(R.string.import_nova_hint),
-            )
-            val canUndo by novaImport.canUndo.collectAsState(false)
-            if (canUndo) {
-                SettingRow(stringResource(R.string.undo_import), Modifier.clickable(onClick = novaImport.onUndo))
+            if (found.isEmpty()) {
+                Text(stringResource(R.string.nothing_found), Modifier.padding(24.dp), Color.Gray)
             }
         }
+    }
+}
+
+@Composable
+private fun SearchField(query: String, onQuery: (String) -> Unit, onSearching: (Boolean) -> Unit, modifier: Modifier) {
+    val hint = stringResource(R.string.search_settings)
+    Row(
+        modifier.height(48.dp).background(Color(0xFF2E2E2E), RoundedCornerShape(22.dp)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(painterResource(R.drawable.ic_search), null, Modifier.padding(horizontal = 14.dp).size(22.dp))
+        BasicTextField(
+            value = query,
+            onValueChange = onQuery,
+            singleLine = true,
+            textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
+            cursorBrush = SolidColor(AccentColor),
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
+            decorationBox = { field ->
+                if (query.isEmpty()) Text(hint, color = Color.Gray, fontSize = 16.sp)
+                field()
+            },
+            modifier = Modifier
+                .weight(1f)
+                .onFocusChanged { onSearching(it.isFocused) }
+                .semantics { contentDescription = hint }
+                .testTag("settings_search"),
+        )
+        if (query.isNotEmpty()) TextButton({ onQuery("") }) { Text(stringResource(R.string.clear)) }
     }
 }
 

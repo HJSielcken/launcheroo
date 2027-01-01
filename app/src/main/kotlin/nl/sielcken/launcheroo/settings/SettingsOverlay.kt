@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.widget.FrameLayout
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,8 +30,17 @@ class SettingsOverlay(
     var isOpen by mutableStateOf(false)
         private set
 
+    private var query by mutableStateOf("")
+    private val panelHeight get() = (home.height * (1 - PREVIEW)).toInt()
+
     private val panel = ComposeView(context).apply {
-        setContent { if (isOpen) LauncherooTheme { SettingsPanel(settings, apps, pages, novaImport, onChange, ::close) } }
+        setContent {
+            if (isOpen) LauncherooTheme {
+                SettingsPanel(
+                    settings, apps, pages, novaImport, query, { query = it }, ::expand, onChange, ::close,
+                )
+            }
+        }
     }
 
     init {
@@ -42,18 +52,34 @@ class SettingsOverlay(
     fun open() {
         if (isOpen) return
         isOpen = true
+        query = ""
         visibility = VISIBLE
-        panel.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, (home.height * (1 - PREVIEW)).toInt(), Gravity.BOTTOM)
-        panel.translationY = home.height * (1 - PREVIEW)
+        panel.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, panelHeight, Gravity.BOTTOM)
+        panel.translationY = panelHeight.toFloat()
         panel.animate().translationY(0f).setDuration(ANIMATION_MS)
         home.pivotX = home.width / 2f
         home.pivotY = 0f
         home.animate().scaleX(PREVIEW).scaleY(PREVIEW).setDuration(ANIMATION_MS)
     }
 
+    /** While searching, the panel covers the preview to make room for the keyboard. */
+    private fun expand(searching: Boolean) {
+        val height = if (searching) (home.height * SEARCH_HEIGHT).toInt() else panelHeight
+        if (panel.layoutParams.height == height) return
+        panel.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, height, Gravity.BOTTOM)
+    }
+
+    /** Leaves the search first, then the settings. */
+    fun back() {
+        if (query.isEmpty()) return close()
+        query = ""
+        panel.clearFocus()
+    }
+
     fun close() {
         if (!isOpen) return
         isOpen = false
+        windowInsetsController?.hide(WindowInsets.Type.ime())
         visibility = GONE
         home.animate().scaleX(1f).scaleY(1f).setDuration(ANIMATION_MS)
         onClosed()
@@ -61,6 +87,7 @@ class SettingsOverlay(
 
     private companion object {
         const val PREVIEW = 0.48f
+        const val SEARCH_HEIGHT = 0.94f
         const val ANIMATION_MS = 250L
     }
 }

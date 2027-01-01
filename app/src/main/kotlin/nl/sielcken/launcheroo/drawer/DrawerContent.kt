@@ -75,6 +75,7 @@ fun DrawerContent(
     onLongPress: (App) -> Unit,
     onOpenFolder: (Long, android.graphics.Rect) -> Unit,
     onSearch: () -> Unit,
+    onSettings: () -> Unit,
     pullToClose: NestedScrollConnection,
 ) {
     val apps = appFlow.collectAsState().value.orEmpty()
@@ -105,7 +106,7 @@ fun DrawerContent(
             .nestedScroll(pullToClose)
             .semantics { testTagsAsResourceId = true },
     ) {
-        SearchButton(onSearch)
+        SearchButton(onSearch, onSettings)
         Box(Modifier.weight(1f)) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
@@ -141,7 +142,7 @@ private class DrawerFolder(val id: Long, val name: String, val apps: List<App>)
 private val CELL_HEIGHT = 100.dp
 
 @Composable
-private fun SearchButton(onSearch: () -> Unit) {
+private fun SearchButton(onSearch: () -> Unit, onSettings: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -153,7 +154,16 @@ private fun SearchButton(onSearch: () -> Unit) {
             .testTag("drawer_search"),
     ) {
         Image(painterResource(R.drawable.ic_search), null, Modifier.padding(horizontal = 16.dp).size(24.dp))
-        BasicText(stringResource(R.string.search_apps), style = TextStyle(color = Color.Gray, fontSize = 16.sp))
+        BasicText(
+            stringResource(R.string.search_apps),
+            style = TextStyle(color = Color.Gray, fontSize = 16.sp),
+            modifier = Modifier.weight(1f),
+        )
+        Image(
+            painterResource(R.drawable.ic_settings),
+            stringResource(R.string.settings),
+            Modifier.clickable(onClick = onSettings).padding(12.dp).size(24.dp),
+        )
     }
 }
 

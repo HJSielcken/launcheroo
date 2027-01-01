@@ -103,7 +103,7 @@ class LauncherActivity : ComponentActivity() {
         DrawerSheet(
             this, launcherApp.apps.apps, launcherApp.history, icons, launcherApp.settings,
             launcherApp.layout,
-            ::fadeHome, ::launchApp, ::pickUpApp, ::openDrawerFolder, ::openSearch,
+            ::fadeHome, ::launchApp, ::pickUpApp, ::openDrawerFolder, ::openSearch, ::openSettings,
         ).also(content::addView)
     }
     private val search by lazy {
@@ -164,7 +164,10 @@ class LauncherActivity : ComponentActivity() {
                 ::Triple,
             ).collectLatest { (installed, layout, settings) -> showHome(installed, layout, settings) }
         }
-        if (savedInstanceState == null) askToBecomeHome(intent)
+        if (savedInstanceState == null) {
+            askToBecomeHome(intent)
+            if (intent.action == Intent.ACTION_APPLICATION_PREFERENCES) content.post(::openSettings)
+        }
     }
 
     private suspend fun showHome(installed: List<App>, saved: HomeLayout, settings: Settings) {
@@ -219,10 +222,14 @@ class LauncherActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (!intent.hasCategory(Intent.CATEGORY_HOME)) {
+        if (intent.action == Intent.ACTION_APPLICATION_PREFERENCES) {
+            openSettings()
+        } else if (!intent.hasCategory(Intent.CATEGORY_HOME)) {
             askToBecomeHome(intent)
-        } else if (!closeOverlays()) {
-            home.pager.goToPage(0)
+        } else {
+            var wasOpen = false
+            while (closeOverlays()) wasOpen = true
+            if (!wasOpen) home.pager.goToPage(0)
         }
     }
 
@@ -251,9 +258,12 @@ class LauncherActivity : ComponentActivity() {
 
     /** Closes the topmost panel. Returns false if nothing was open. */
     private fun closeOverlays(): Boolean = when {
-        openMenu != null -> true.also { openMenu?.dismiss() }
+        openMenu != null -> true.also {
+            openMenu?.dismiss()
+            openMenu = null
+        }
         resizeFrame != null -> true.also { endResize() }
-        settingsOverlay.isOpen -> true.also { settingsOverlay.close() }
+        settingsOverlay.isOpen -> true.also { settingsOverlay.back() }
         widgetPicker.isOpen -> true.also { widgetPicker.close() }
         folder.isOpen -> true.also { folder.close() }
         search.isOpen -> true.also { search.close() }
@@ -354,10 +364,7 @@ class LauncherActivity : ComponentActivity() {
             widgetPicker.bringToFront()
             widgetPicker.open()
         }
-        item(R.string.settings) {
-            settingsOverlay.bringToFront()
-            settingsOverlay.open()
-        }
+        item(R.string.settings, ::openSettings)
         item(R.string.wallpaper) { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
     }
 
@@ -421,7 +428,6 @@ class LauncherActivity : ComponentActivity() {
             getString(R.string.import_widgets, items.count { it.item is WidgetItem }),
             import.missingApps.takeIf { it.isNotEmpty() }?.let { getString(R.string.import_missing, it.joinToString()) },
             import.skippedShortcuts.takeIf { it > 0 }?.let { getString(R.string.import_shortcuts, it) },
-            getString(R.string.import_replaces),
         ).joinToString("\n\n")
     }
 
@@ -581,6 +587,12 @@ class LauncherActivity : ComponentActivity() {
         popup.setOnDismissListener { openMenu = null }
         openMenu = popup
         popup.show()
+    }
+
+    private fun openSettings() {
+        drawer.close(animate = false)
+        settingsOverlay.bringToFront()
+        settingsOverlay.open()
     }
 
     private fun openSearch() {
