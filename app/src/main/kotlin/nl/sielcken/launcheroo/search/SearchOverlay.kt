@@ -90,7 +90,7 @@ class SearchOverlay(
 
     init {
         visibility = INVISIBLE
-        addView(ComposeView(context).apply { setContent { Content() } })
+        addView(ComposeView(context).apply { setContent { this@SearchOverlay.Content() } })
     }
 
     fun open() {

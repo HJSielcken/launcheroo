@@ -70,7 +70,7 @@ class WidgetPicker(
     init {
         visibility = GONE
         isClickable = true
-        addView(ComposeView(context).apply { setContent { if (isOpen) LauncherooTheme { Content() } } })
+        addView(ComposeView(context).apply { setContent { if (isOpen) LauncherooTheme { this@WidgetPicker.Content() } } })
     }
 
     fun open() {

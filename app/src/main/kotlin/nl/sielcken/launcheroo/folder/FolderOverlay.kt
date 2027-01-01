@@ -78,7 +78,7 @@ class FolderOverlay(
     var isOpen = false
         private set
 
-    private val compose = ComposeView(context).apply { setContent { Content() } }
+    private val compose = ComposeView(context).apply { setContent { this@FolderOverlay.Content() } }
 
     init {
         visibility = INVISIBLE
