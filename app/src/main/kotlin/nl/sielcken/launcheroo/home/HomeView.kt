@@ -59,7 +59,7 @@ class HomeView(
         object : VerticalSwipes.Listener {
             override fun onSwipeStart(downX: Float, downY: Float, up: Boolean): Boolean {
                 val item = itemAt(downX, downY)
-                return listener.onSwipeStart(item?.look?.placed, item?.view, up, onDock = y >= dock.top)
+                return listener.onSwipeStart(item?.look?.placed, item?.view, up, onDock = downY >= dock.top)
             }
 
             override fun isTakenAt(x: Float, y: Float): Boolean {
