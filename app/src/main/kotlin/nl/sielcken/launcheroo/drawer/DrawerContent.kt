@@ -55,6 +55,8 @@ import nl.sielcken.launcheroo.R
 import nl.sielcken.launcheroo.apps.App
 import nl.sielcken.launcheroo.apps.IconStore
 import nl.sielcken.launcheroo.data.LaunchHistory
+import nl.sielcken.launcheroo.home.FolderItem
+import nl.sielcken.launcheroo.home.HomeLayout
 import nl.sielcken.launcheroo.search.SearchTab
 import nl.sielcken.launcheroo.search.appsForTab
 import nl.sielcken.launcheroo.ui.AccentColor
@@ -67,15 +69,30 @@ import kotlin.math.roundToInt
 fun DrawerContent(
     appFlow: StateFlow<List<App>?>,
     historyFlow: StateFlow<LaunchHistory>,
+    layoutFlow: StateFlow<HomeLayout?>,
     icons: IconStore,
     columns: Int,
     onLaunch: LaunchFromView,
     onLongPress: (App) -> Unit,
+    onOpenFolder: (Long, android.graphics.Rect) -> Unit,
     onSearch: () -> Unit,
     pullToClose: NestedScrollConnection,
 ) {
     val apps = appFlow.collectAsState().value.orEmpty()
     val history by historyFlow.collectAsState()
+    val layout by layoutFlow.collectAsState()
+    val folders = remember(apps, layout) {
+        val byId = apps.associateBy { it.id }
+        layout?.drawerFolders.orEmpty().map { placed ->
+            val folder = placed.item as FolderItem
+            DrawerFolder(placed.id, folder.name, folder.appIds.mapNotNull(byId::get))
+        }
+    }
+    // Apps in a folder are not repeated in the list.
+    val listed = remember(apps, folders) {
+        val inFolders = folders.flatMapTo(HashSet()) { folder -> folder.apps.map { it.id } }
+        apps.filter { it.id !in inFolders }
+    }
     val suggested = remember(apps, history, columns) {
         appsForTab(SearchTab.FREQUENT, apps, history, System.currentTimeMillis(), columns)
             .filter { it.id in history.records }
@@ -106,15 +123,22 @@ fun DrawerContent(
                             .background(Color(0xFF2E2E2E)))
                     }
                 }
-                items(apps, key = { it.id }) { app ->
+                items(folders, key = { "folder ${it.id}" }) { folder ->
+                    FolderCell(
+                        folder.name, folder.apps, icons, { onOpenFolder(folder.id, it) }, Modifier.height(CELL_HEIGHT),
+                    )
+                }
+                items(listed, key = { it.id }) { app ->
                     AppCell(app, icons, onLaunch, onLongPress, Modifier.height(CELL_HEIGHT))
                 }
             }
-            val headerItems = if (suggested.isEmpty()) 0 else suggested.size + 1
-            FastScroller(gridState, apps, headerItems, Modifier.align(Alignment.CenterEnd))
+            val headerItems = folders.size + if (suggested.isEmpty()) 0 else suggested.size + 1
+            FastScroller(gridState, listed, headerItems, Modifier.align(Alignment.CenterEnd))
         }
     }
 }
+
+private class DrawerFolder(val id: Long, val name: String, val apps: List<App>)
 
 private val CELL_HEIGHT = 100.dp
 

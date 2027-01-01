@@ -6,14 +6,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import nl.sielcken.launcheroo.apps.App
 import nl.sielcken.launcheroo.apps.AppRepository
 import nl.sielcken.launcheroo.data.LaunchHistory
 import nl.sielcken.launcheroo.data.jsonStore
 import nl.sielcken.launcheroo.home.HomeLayout
 import nl.sielcken.launcheroo.settings.Settings
+
+@Serializable
+data class BeforeImport(val settings: Settings? = null, val layout: HomeLayout? = null)
 
 /** Holds what must outlive the activity, so returning home never reloads the app list. */
 class LauncherApp : Application() {
@@ -48,6 +53,30 @@ class LauncherApp : Application() {
 
     fun updateLayout(change: (HomeLayout) -> HomeLayout) {
         scope.launch { layoutStore.updateData { change(it) } }
+    }
+
+    private val undoStore by lazy {
+        jsonStore(this, scope, "before-import.json", BeforeImport.serializer(), BeforeImport())
+    }
+
+    /** How everything was before the last import. */
+    val beforeImport: StateFlow<BeforeImport> by lazy { undoStore.data.stateIn(scope, SharingStarted.Eagerly, BeforeImport()) }
+
+    fun applyImport(settings: Settings, layout: HomeLayout) {
+        scope.launch {
+            undoStore.updateData { BeforeImport(settingsStore.data.first(), layoutStore.data.first()) }
+            settingsStore.updateData { settings }
+            layoutStore.updateData { layout }
+        }
+    }
+
+    fun undoImport() {
+        scope.launch {
+            val before = undoStore.data.first()
+            settingsStore.updateData { before.settings ?: it }
+            layoutStore.updateData { before.layout ?: it }
+            undoStore.updateData { BeforeImport() }
+        }
     }
 
     fun recordLaunch(app: App) {

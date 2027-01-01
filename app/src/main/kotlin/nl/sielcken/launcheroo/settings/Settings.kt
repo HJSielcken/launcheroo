@@ -15,8 +15,8 @@ data class Settings(
     val rows: Int = 7,
     val dockIcons: Int = 5,
     val drawerColumns: Int = 5,
-    /** Package name of an icon pack, or null for the apps' own icons. */
-    val iconPack: String? = null,
+    /** Package name of an icon pack, or null for the apps' own icons. Those are also used if it is not installed. */
+    val iconPack: String? = "com.jndapp.iconpack.minimalist",
     val iconPercent: Int = 125,
     val homeLabels: Boolean = true,
     val swipeUp: Swipe = Swipe(SwipeAction.SEARCH),

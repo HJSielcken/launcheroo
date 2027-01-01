@@ -2,6 +2,7 @@ package nl.sielcken.launcheroo
 
 import android.annotation.SuppressLint
 import android.app.ActivityOptions
+import android.app.AlertDialog
 import android.app.WallpaperManager
 import android.app.role.RoleManager
 import android.appwidget.AppWidgetProviderInfo
@@ -16,6 +17,8 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.net.Uri
 import android.os.Bundle
+import android.os.Process
+import android.os.UserManager
 import android.provider.MediaStore
 import android.util.Log
 import android.view.Menu
@@ -25,6 +28,7 @@ import android.widget.PopupMenu
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +52,8 @@ import nl.sielcken.launcheroo.folder.FolderDrag
 import nl.sielcken.launcheroo.folder.FolderOverlay
 import nl.sielcken.launcheroo.home.AppIconView
 import nl.sielcken.launcheroo.home.AppItem
+import nl.sielcken.launcheroo.home.CellArea
+import nl.sielcken.launcheroo.home.DRAWER
 import nl.sielcken.launcheroo.home.DragSource
 import nl.sielcken.launcheroo.home.DropTarget
 import nl.sielcken.launcheroo.home.FolderItem
@@ -59,8 +65,12 @@ import nl.sielcken.launcheroo.home.UNITS_PER_CELL
 import nl.sielcken.launcheroo.home.WidgetItem
 import nl.sielcken.launcheroo.home.drop
 import nl.sielcken.launcheroo.home.starterLayout
+import nl.sielcken.launcheroo.nova.NovaImport
+import nl.sielcken.launcheroo.nova.importNova
+import nl.sielcken.launcheroo.nova.readNovaBackup
 import nl.sielcken.launcheroo.search.SearchOverlay
 import nl.sielcken.launcheroo.settings.Settings
+import nl.sielcken.launcheroo.settings.SettingsImport
 import nl.sielcken.launcheroo.settings.SettingsOverlay
 import nl.sielcken.launcheroo.settings.SettingsPages
 import nl.sielcken.launcheroo.settings.Swipe
@@ -77,6 +87,7 @@ class LauncherActivity : ComponentActivity() {
         widgets.onBindResult(it.resultCode == RESULT_OK)
     }
     private val widgets: Widgets by lazy { Widgets(this, widgetPermission::launch) }
+    private val novaFile = registerForActivityResult(OpenDocument()) { uri -> if (uri != null) importNovaFrom(uri) }
     private var resizeFrame: View? = null
     private lateinit var content: DragLayer
     private lateinit var home: HomeView
@@ -90,7 +101,8 @@ class LauncherActivity : ComponentActivity() {
     private val drawer by lazy {
         DrawerSheet(
             this, launcherApp.apps.apps, launcherApp.history, icons, launcherApp.settings,
-            ::launchApp, ::pickUpApp, ::openSearch,
+            launcherApp.layout,
+            ::launchApp, ::pickUpApp, ::openDrawerFolder, ::openSearch,
         ).also(content::addView)
     }
     private val search by lazy {
@@ -114,8 +126,14 @@ class LauncherActivity : ComponentActivity() {
             count = launcherApp.layout.filterNotNull().map { it.pages },
             onChange = { count -> launcherApp.updateLayout { it.withPages(count) } },
         )
+        val novaImport = SettingsImport(
+            canUndo = launcherApp.beforeImport.map { it.layout != null },
+            onImport = { novaFile.launch(arrayOf("*/*")) },
+            onUndo = launcherApp::undoImport,
+        )
         SettingsOverlay(
-            this, home, launcherApp.settings, launcherApp.apps.apps, pages, launcherApp::updateSettings,
+            this, home, launcherApp.settings, launcherApp.apps.apps, pages, novaImport,
+            launcherApp::updateSettings,
             onClosed = { launcherApp.updateLayout { it.fit(home.grids) } },
         ).also(content::addView)
     }
@@ -167,7 +185,8 @@ class LauncherActivity : ComponentActivity() {
         // While the grid is being changed, items that no longer fit only move in the preview.
         val layout = saved.fit(home.grids)
         home.show(layout.pages, withContext(Dispatchers.Default) { looksOf(layout) })
-        widgets.deleteUnused(layout.items.mapNotNullTo(HashSet()) { (it.item as? WidgetItem)?.widgetId })
+        val before = launcherApp.beforeImport.value.layout?.items.orEmpty() // An undo brings these back.
+        widgets.deleteUnused((layout.items + before).mapNotNullTo(HashSet()) { (it.item as? WidgetItem)?.widgetId })
         WallpaperManager.getInstance(this)
             .setWallpaperOffsetSteps(1f / (layout.pages - 1).coerceAtLeast(1), 1f)
         drawer
@@ -178,7 +197,7 @@ class LauncherActivity : ComponentActivity() {
     }
 
     private suspend fun looksOf(layout: HomeLayout): List<ItemLook> = coroutineScope {
-        layout.items.map { placed -> async { lookOf(placed) } }.awaitAll().filterNotNull()
+        layout.items.filter { it.page != DRAWER }.map { placed -> async { lookOf(placed) } }.awaitAll().filterNotNull()
     }
 
     private suspend fun lookOf(placed: PlacedItem): ItemLook? = when (val item = placed.item) {
@@ -364,6 +383,56 @@ class LauncherActivity : ComponentActivity() {
         widgets.setUp(info) { ready -> launcherApp.updateLayout { it.replace(id, ready) } }
     }
 
+    private fun importNovaFrom(file: Uri) {
+        lifecycleScope.launch {
+            val backup = withContext(Dispatchers.IO) { readNovaBackup(this@LauncherActivity, file) }
+            if (backup == null) {
+                Toast.makeText(this@LauncherActivity, R.string.not_a_backup, Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            val mainUser = getSystemService(UserManager::class.java).getSerialNumberForUser(Process.myUserHandle())
+            val import = importNova(backup, apps.keys, mainUser, launcherApp.settings.value)
+            AlertDialog.Builder(this@LauncherActivity)
+                .setTitle(R.string.import_nova)
+                .setMessage(describe(import))
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.import_action) { _, _ ->
+                    settingsOverlay.close()
+                    launcherApp.applyImport(import.settings, import.layout)
+                    setUpImportedWidgets(import.layout.items.filter { it.item is WidgetItem })
+                }
+                .show()
+        }
+    }
+
+    private fun describe(import: NovaImport): String {
+        val settings = import.settings
+        val items = import.layout.items
+        return listOfNotNull(
+            getString(R.string.import_grid, settings.columns, settings.rows, import.layout.pages, settings.dockIcons),
+            getString(
+                R.string.import_items,
+                items.count { it.item is AppItem },
+                items.count { it.item is FolderItem && it.page != DRAWER },
+                items.count { it.page == DRAWER },
+            ),
+            getString(R.string.import_widgets, items.count { it.item is WidgetItem }),
+            import.missingApps.takeIf { it.isNotEmpty() }?.let { getString(R.string.import_missing, it.joinToString()) },
+            import.skippedShortcuts.takeIf { it > 0 }?.let { getString(R.string.import_shortcuts, it) },
+            getString(R.string.import_replaces),
+        ).joinToString("\n\n")
+    }
+
+    /** Android wants a yes for every widget, so they are set up one after the other. Cancelling stops this. */
+    private fun setUpImportedWidgets(left: List<PlacedItem>) {
+        val placed = left.firstOrNull() ?: return
+        val info = widgets.find((placed.item as WidgetItem).provider) ?: return setUpImportedWidgets(left.drop(1))
+        widgets.setUp(info) { ready ->
+            launcherApp.updateLayout { it.replace(placed.id, ready) }
+            home.post { setUpImportedWidgets(left.drop(1)) }
+        }
+    }
+
     private fun startResize(placed: PlacedItem) {
         val grid = home.gridOf(placed.page) ?: return
         val origin = home.boundsOf(home.pager)
@@ -392,7 +461,9 @@ class LauncherActivity : ComponentActivity() {
     }
 
     private fun pickUpFromFolder(folderId: Long, app: App) {
-        val source = DragSource.InFolder(folderId, app.id)
+        // Apps leave a home folder when dragged out, but always stay in the drawer.
+        val inDrawer = launcherApp.layout.value?.get(folderId)?.page == DRAWER
+        val source = if (inDrawer) DragSource.NewApp(app.id) else DragSource.InFolder(folderId, app.id)
         val outside = HomeDrag(content, home, source, icons.cached(app) ?: return, origin = null, dragActions)
         content.startSession(FolderDrag(folder, app, outside))
     }
@@ -403,6 +474,12 @@ class LauncherActivity : ComponentActivity() {
         val icon = Rect(view.iconBounds)
         val inHome = home.boundsOf(view)
         icon.offset(inHome.left, inHome.top)
+        folder.bringToFront()
+        folder.open(id, item, item.appIds.mapNotNull { apps[it] }, icon, home.boundsOf(home.pager))
+    }
+
+    private fun openDrawerFolder(id: Long, icon: Rect) {
+        val item = launcherApp.layout.value?.get(id)?.item as? FolderItem ?: return
         folder.bringToFront()
         folder.open(id, item, item.appIds.mapNotNull { apps[it] }, icon, home.boundsOf(home.pager))
     }
@@ -429,7 +506,7 @@ class LauncherActivity : ComponentActivity() {
                     folder.close()
                     launcherApp.updateLayout { it.removeFromFolder(source.folderId, source.appId) }
                 }
-                is DragSource.NewApp -> Unit
+                is DragSource.NewApp -> drawerFolderMenu(source.appId)
             }
             if (app != null) {
                 item(R.string.app_info) {
@@ -448,8 +525,38 @@ class LauncherActivity : ComponentActivity() {
         }
     }
 
-    private class MenuBuilder(private val menu: Menu) {
-        fun item(title: Int, action: () -> Unit) {
+    private fun MenuBuilder.drawerFolderMenu(appId: String) {
+        val folders = launcherApp.layout.value?.drawerFolders.orEmpty()
+        val current = folders.find { appId in (it.item as FolderItem).appIds }
+        submenu(R.string.drawer_folder) {
+            folders.filter { it != current }.forEach { placed ->
+                item((placed.item as FolderItem).name) {
+                    folder.close()
+                    launcherApp.updateLayout { it.moveInDrawer(appId, placed.id) }
+                }
+            }
+            item(R.string.new_drawer_folder) {
+                folder.close()
+                val name = getString(R.string.new_folder)
+                launcherApp.updateLayout {
+                    it.moveInDrawer(appId, null).add(FolderItem(name, listOf(appId)), DRAWER, CellArea(0, 0))
+                }
+            }
+            if (current != null) {
+                item(R.string.remove_from_folder) {
+                    folder.close()
+                    launcherApp.updateLayout { it.moveInDrawer(appId, null) }
+                }
+            }
+        }
+    }
+
+    private inner class MenuBuilder(private val menu: Menu) {
+        fun submenu(title: Int, build: MenuBuilder.() -> Unit) = MenuBuilder(menu.addSubMenu(title)).build()
+
+        fun item(title: Int, action: () -> Unit) = item(getString(title), action)
+
+        fun item(title: String, action: () -> Unit) {
             menu.add(title).setOnMenuItemClickListener {
                 action()
                 true

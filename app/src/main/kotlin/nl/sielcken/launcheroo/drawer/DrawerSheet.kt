@@ -3,6 +3,7 @@ package nl.sielcken.launcheroo.drawer
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Rect
 import android.view.HapticFeedbackConstants
 import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import nl.sielcken.launcheroo.apps.App
 import nl.sielcken.launcheroo.apps.IconStore
 import nl.sielcken.launcheroo.data.LaunchHistory
+import nl.sielcken.launcheroo.home.HomeLayout
 import nl.sielcken.launcheroo.settings.Settings
 import nl.sielcken.launcheroo.ui.LaunchFromView
 import kotlin.math.abs
@@ -29,8 +31,10 @@ class DrawerSheet(
     history: StateFlow<LaunchHistory>,
     icons: IconStore,
     settings: StateFlow<Settings>,
+    layout: StateFlow<HomeLayout?>,
     onLaunch: LaunchFromView,
     onLongPress: (App) -> Unit,
+    onOpenFolder: (Long, Rect) -> Unit,
     onSearch: () -> Unit,
 ) : FrameLayout(context) {
 
@@ -47,7 +51,9 @@ class DrawerSheet(
             ComposeView(context).apply {
                 setContent {
                     val columns = settings.collectAsState().value.drawerColumns
-                    DrawerContent(apps, history, icons, columns, onLaunch, onLongPress, onSearch, pullToClose)
+                    DrawerContent(
+                        apps, history, layout, icons, columns, onLaunch, onLongPress, onOpenFolder, onSearch, pullToClose,
+                    )
                 }
             },
         )

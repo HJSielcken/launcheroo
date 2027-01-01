@@ -48,4 +48,19 @@
     <string name="action_app">Open an app</string>
     <string name="fewer">Fewer: %1$s</string>
     <string name="more">More: %1$s</string>
+    <string name="drawer_folder">Drawer folder</string>
+    <string name="new_drawer_folder">New folder</string>
+    <string name="remove_from_folder">Remove from folder</string>
+    <string name="nova_launcher">Nova Launcher</string>
+    <string name="import_nova">Import from Nova Launcher</string>
+    <string name="import_nova_hint">Choose a .novabackup file</string>
+    <string name="undo_import">Undo the last import</string>
+    <string name="import_action">Import</string>
+    <string name="not_a_backup">This is not a Nova Launcher backup</string>
+    <string name="import_grid">Grid: %1$d × %2$d. Pages: %3$d. Dock icons: %4$d.</string>
+    <string name="import_items">Apps: %1$d. Folders: %2$d. Drawer folders: %3$d.</string>
+    <string name="import_widgets">Widgets: %1$d. Android asks for permission, and some widgets show their own setup.</string>
+    <string name="import_missing">Not on this phone: %1$s.</string>
+    <string name="import_shortcuts">Shortcuts that cannot be moved: %1$d.</string>
+    <string name="import_replaces">This replaces your home screen. You can undo it in Settings.</string>
 </resources>

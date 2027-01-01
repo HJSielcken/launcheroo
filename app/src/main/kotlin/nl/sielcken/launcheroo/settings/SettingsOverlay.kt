@@ -21,6 +21,7 @@ class SettingsOverlay(
     settings: StateFlow<Settings>,
     apps: StateFlow<List<App>?>,
     pages: SettingsPages,
+    novaImport: SettingsImport,
     onChange: ((Settings) -> Settings) -> Unit,
     private val onClosed: () -> Unit,
 ) : FrameLayout(context) {
@@ -29,7 +30,7 @@ class SettingsOverlay(
         private set
 
     private val panel = ComposeView(context).apply {
-        setContent { if (isOpen) LauncherooTheme { SettingsPanel(settings, apps, pages, onChange, ::close) } }
+        setContent { if (isOpen) LauncherooTheme { SettingsPanel(settings, apps, pages, novaImport, onChange, ::close) } }
     }
 
     init {

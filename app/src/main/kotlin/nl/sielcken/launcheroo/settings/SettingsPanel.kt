@@ -52,6 +52,9 @@ import nl.sielcken.launcheroo.apps.installedIconPacks
 import nl.sielcken.launcheroo.ui.PanelColor
 import kotlin.math.roundToInt
 
+/** Bringing over a Nova Launcher backup. */
+class SettingsImport(val canUndo: Flow<Boolean>, val onImport: () -> Unit, val onUndo: () -> Unit)
+
 /** The number of home pages is part of the layout, not of the settings. */
 class SettingsPages(val count: Flow<Int>, val onChange: (Int) -> Unit)
 
@@ -60,6 +63,7 @@ fun SettingsPanel(
     settingsFlow: StateFlow<Settings>,
     appFlow: StateFlow<List<App>?>,
     pages: SettingsPages,
+    novaImport: SettingsImport,
     onChange: ((Settings) -> Settings) -> Unit,
     onDone: () -> Unit,
 ) {
@@ -102,6 +106,17 @@ fun SettingsPanel(
             SwipeRow(R.string.swipe_down, settings.swipeDown, apps) { swipe -> onChange { it.copy(swipeDown = swipe) } }
             SwipeRow(R.string.dock_swipe_up, settings.dockSwipeUp, apps) { swipe ->
                 onChange { it.copy(dockSwipeUp = swipe) }
+            }
+
+            Header(R.string.nova_launcher)
+            SettingRow(
+                stringResource(R.string.import_nova),
+                Modifier.clickable(onClick = novaImport.onImport),
+                value = stringResource(R.string.import_nova_hint),
+            )
+            val canUndo by novaImport.canUndo.collectAsState(false)
+            if (canUndo) {
+                SettingRow(stringResource(R.string.undo_import), Modifier.clickable(onClick = novaImport.onUndo))
             }
         }
     }

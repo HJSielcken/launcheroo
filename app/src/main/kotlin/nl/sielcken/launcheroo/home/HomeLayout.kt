@@ -6,6 +6,9 @@ import kotlinx.serialization.Serializable
 /** The page number of the dock. Home pages count from 0. */
 const val DOCK = -1
 
+/** The page number of folders in the app drawer. They have no position; they are sorted by name. */
+const val DRAWER = -2
+
 @Serializable
 sealed interface HomeItem
 
@@ -49,6 +52,10 @@ data class HomeLayout(
 ) {
     private val nextId get() = (items.maxOfOrNull { it.id } ?: 0) + 1
 
+    val drawerFolders: List<PlacedItem>
+        get() = items.filter { it.page == DRAWER && it.item is FolderItem }
+            .sortedBy { (it.item as FolderItem).name.lowercase() }
+
     operator fun get(id: Long): PlacedItem? = items.find { it.id == id }
 
     fun isFree(page: Int, area: CellArea, grids: HomeGrids, ignoring: Long? = null) =
@@ -75,17 +82,21 @@ data class HomeLayout(
         return null
     }
 
-    /** Makes everything fit: items outside the grids move to the first free place, on new pages if needed. */
+    /** Makes everything fit: items outside the grids or on top of another one move to the first free place, on new pages if needed. */
     fun fit(grids: HomeGrids): HomeLayout {
         fun size(placed: PlacedItem) = placed.area.copy(
             width = placed.area.width.coerceAtMost(grids.page.unitsX),
             height = placed.area.height.coerceAtMost(grids.page.unitsY),
         )
-        val (inside, outside) = items.partition { it.area in grids.of(it.page) }
-        var layout = copy(items = inside)
+        var layout = copy(items = emptyList())
+        val outside = ArrayList<PlacedItem>()
+        for (placed in items) {
+            val fits = placed.page == DRAWER || placed.page < pages && layout.isFree(placed.page, placed.area, grids)
+            if (fits) layout = layout.copy(items = layout.items + placed) else outside += placed
+        }
         for (placed in outside) {
             val (_, _, width, height) = size(placed)
-            val startPage = placed.page.coerceAtLeast(0)
+            val startPage = placed.page.coerceIn(0, layout.pages - 1)
             val (page, area) = layout.firstFree(width, height, startPage, grids)
                 ?: (layout.pages to CellArea(0, 0, width, height))
             layout = layout.copy(
@@ -120,6 +131,15 @@ data class HomeLayout(
         return withApps(folder, item, item.appIds - appId)
     }
 
+    /** Puts an app in one drawer folder, or in none when [folder] is null. */
+    fun moveInDrawer(appId: String, folder: Long?): HomeLayout {
+        val removed = drawerFolders.fold(this) { layout, placed ->
+            if (placed.id != folder && appId in (placed.item as FolderItem).appIds) layout.removeFromFolder(placed.id, appId)
+            else layout
+        }
+        return if (folder == null) removed else removed.addToFolder(folder, listOf(appId), newFolderName = "")
+    }
+
     /** Drops apps that are no longer installed. */
     fun keepOnly(installed: Set<String>): HomeLayout = items.fold(this) { layout, placed ->
         when (val item = placed.item) {
@@ -135,7 +155,8 @@ data class HomeLayout(
 
     private fun withApps(id: Long, folder: FolderItem, appIds: List<String>) = when (appIds.size) {
         0 -> remove(id)
-        1 -> replace(id, AppItem(appIds.single()))
+        1 -> if (get(id)?.page == DRAWER) replace(id, folder.copy(appIds = appIds))
+        else replace(id, AppItem(appIds.single()))
         else -> replace(id, folder.copy(appIds = appIds))
     }
 

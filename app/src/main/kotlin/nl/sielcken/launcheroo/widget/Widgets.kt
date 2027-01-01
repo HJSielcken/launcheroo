@@ -22,7 +22,7 @@ class Widgets(
     /** Starts an activity for a result that comes back through [onBindResult]. */
     private val askPermission: (Intent) -> Unit,
 ) {
-    private class Pending(val id: Int, val info: AppWidgetProviderInfo, val onReady: (WidgetItem) -> Unit)
+    private class Pending(val id: Int, val info: AppWidgetProviderInfo, val onReady: (WidgetItem) -> Unit, val onCancelled: () -> Unit)
 
     private val manager = AppWidgetManager.getInstance(activity)
     private val host = WidgetHost(activity.applicationContext)
@@ -44,10 +44,10 @@ class Widgets(
             .find { it.provider == name }
     }
 
-    fun setUp(info: AppWidgetProviderInfo, onReady: (WidgetItem) -> Unit) {
-        cancel()
+    fun setUp(info: AppWidgetProviderInfo, onCancelled: () -> Unit = {}, onReady: (WidgetItem) -> Unit) {
+        pending?.let { host.deleteAppWidgetId(it.id) }
         val id = host.allocateAppWidgetId()
-        pending = Pending(id, info, onReady)
+        pending = Pending(id, info, onReady, onCancelled)
         if (manager.bindAppWidgetIdIfAllowed(id, info.profile, info.provider, null)) {
             configure()
         } else {
@@ -89,8 +89,10 @@ class Widgets(
     }
 
     private fun cancel() {
-        pending?.let { host.deleteAppWidgetId(it.id) }
+        val widget = pending ?: return
         pending = null
+        host.deleteAppWidgetId(widget.id)
+        widget.onCancelled()
     }
 
     /** Gives back the ids of widgets that are no longer on the home screen. */
