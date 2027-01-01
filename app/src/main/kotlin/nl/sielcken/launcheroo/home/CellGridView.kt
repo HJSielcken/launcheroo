@@ -6,7 +6,14 @@ import android.view.View
 import android.view.ViewGroup
 
 /** Places children on a grid with no padding or gaps. Used for home pages and for the dock. */
-class CellGridView(context: Context, private val grid: GridSize) : ViewGroup(context) {
+class CellGridView(context: Context, grid: GridSize) : ViewGroup(context) {
+
+    var grid = grid
+        set(value) {
+            if (field == value) return
+            field = value
+            requestLayout()
+        }
 
     private class CellParams(val area: CellArea) : LayoutParams(MATCH_PARENT, MATCH_PARENT)
 

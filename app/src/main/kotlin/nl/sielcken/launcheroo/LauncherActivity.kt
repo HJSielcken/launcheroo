@@ -26,7 +26,6 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -35,11 +34,12 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.sielcken.launcheroo.apps.App
-import nl.sielcken.launcheroo.apps.IconRenderer
 import nl.sielcken.launcheroo.apps.IconStore
+import nl.sielcken.launcheroo.apps.IconStyle
 import nl.sielcken.launcheroo.apps.renderFolderIcon
 import nl.sielcken.launcheroo.drag.DragLayer
 import nl.sielcken.launcheroo.drag.HomeDrag
@@ -52,29 +52,31 @@ import nl.sielcken.launcheroo.home.DragSource
 import nl.sielcken.launcheroo.home.DropTarget
 import nl.sielcken.launcheroo.home.FolderItem
 import nl.sielcken.launcheroo.home.HomeLayout
-import nl.sielcken.launcheroo.home.HomeSettings
 import nl.sielcken.launcheroo.home.HomeView
 import nl.sielcken.launcheroo.home.ItemLook
 import nl.sielcken.launcheroo.home.PlacedItem
-import nl.sielcken.launcheroo.home.SwipeAction
 import nl.sielcken.launcheroo.home.UNITS_PER_CELL
 import nl.sielcken.launcheroo.home.WidgetItem
 import nl.sielcken.launcheroo.home.drop
 import nl.sielcken.launcheroo.home.starterLayout
 import nl.sielcken.launcheroo.search.SearchOverlay
+import nl.sielcken.launcheroo.settings.Settings
+import nl.sielcken.launcheroo.settings.SettingsOverlay
+import nl.sielcken.launcheroo.settings.SettingsPages
+import nl.sielcken.launcheroo.settings.Swipe
+import nl.sielcken.launcheroo.settings.SwipeAction
 import nl.sielcken.launcheroo.widget.ResizeFrame
 import nl.sielcken.launcheroo.widget.WidgetPicker
 import nl.sielcken.launcheroo.widget.Widgets
 import java.util.concurrent.ConcurrentHashMap
 
 class LauncherActivity : ComponentActivity() {
-    private val settings = HomeSettings()
     private val launcherApp get() = application as LauncherApp
     private val roleRequest = registerForActivityResult(StartActivityForResult()) {}
     private val widgetPermission = registerForActivityResult(StartActivityForResult()) {
         widgets.onBindResult(it.resultCode == RESULT_OK)
     }
-    private val widgets by lazy { Widgets(this, widgetPermission::launch) }
+    private val widgets: Widgets by lazy { Widgets(this, widgetPermission::launch) }
     private var resizeFrame: View? = null
     private lateinit var content: DragLayer
     private lateinit var home: HomeView
@@ -85,20 +87,20 @@ class LauncherActivity : ComponentActivity() {
     private var apps: Map<String, App> = emptyMap()
 
     // These are created after home is on screen, so they do not slow down the first frame.
-    private val iconSize by lazy { (home.iconSizePx / resources.displayMetrics.density).dp }
     private val drawer by lazy {
         DrawerSheet(
-            this, launcherApp.apps.apps, launcherApp.history, icons, iconSize, ::launchApp, ::pickUpApp, ::openSearch,
+            this, launcherApp.apps.apps, launcherApp.history, icons, launcherApp.settings,
+            ::launchApp, ::pickUpApp, ::openSearch,
         ).also(content::addView)
     }
     private val search by lazy {
         SearchOverlay(
-            this, launcherApp.apps.apps, launcherApp.history, icons, iconSize, ::launchApp, ::pickUpApp, ::searchStore,
+            this, launcherApp.apps.apps, launcherApp.history, icons, ::launchApp, ::pickUpApp, ::searchStore,
         ).also(content::addView)
     }
     private val folder by lazy {
         FolderOverlay(
-            this, icons, iconSize, ::launchApp, ::pickUpFromFolder,
+            this, icons, ::launchApp, ::pickUpFromFolder,
             onEdited = { id, item -> launcherApp.updateLayout { it.replace(id, item) } },
         ).also(content::addView)
     }
@@ -107,14 +109,24 @@ class LauncherActivity : ComponentActivity() {
         WidgetPicker(this, { widgets.cellsOf(it, home.grids, cellWidth, cellHeight) }, ::addWidget)
             .also(content::addView)
     }
+    private val settingsOverlay by lazy {
+        val pages = SettingsPages(
+            count = launcherApp.layout.filterNotNull().map { it.pages },
+            onChange = { count -> launcherApp.updateLayout { it.withPages(count) } },
+        )
+        SettingsOverlay(
+            this, home, launcherApp.settings, launcherApp.apps.apps, pages, launcherApp::updateSettings,
+            onClosed = { launcherApp.updateLayout { it.fit(home.grids) } },
+        ).also(content::addView)
+    }
     private val cellWidth get() = home.pager.width.toFloat() / home.grids.page.columns
     private val cellHeight get() = home.pager.height.toFloat() / home.grids.page.rows
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.isNavigationBarContrastEnforced = false
-        home = HomeView(this, settings, homeListener)
-        icons = IconStore(IconRenderer(home.iconSizePx, resources.displayMetrics.densityDpi))
+        home = HomeView(this, Settings(), homeListener)
+        icons = IconStore(applicationContext, IconStyle(home.iconSizePx, pack = null))
         menuAnchor = View(this)
         content = DragLayer(this).apply {
             addView(home)
@@ -126,23 +138,34 @@ class LauncherActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this) { if (!closeOverlays()) home.pager.goToPage(0) }
 
         lifecycleScope.launch {
-            combine(launcherApp.apps.apps.filterNotNull(), launcherApp.layout.filterNotNull(), ::Pair)
-                .collectLatest { (installed, layout) -> showHome(installed, layout) }
+            combine(
+                launcherApp.apps.apps.filterNotNull(),
+                launcherApp.layout.filterNotNull(),
+                launcherApp.savedSettings.filterNotNull(),
+                ::Triple,
+            ).collectLatest { (installed, layout, settings) -> showHome(installed, layout, settings) }
         }
         if (savedInstanceState == null) askToBecomeHome(intent)
     }
 
-    private suspend fun showHome(installed: List<App>, layout: HomeLayout) {
+    private suspend fun showHome(installed: List<App>, saved: HomeLayout, settings: Settings) {
         apps = installed.associateBy { it.id }
+        if (settings != home.settings) {
+            home.change(settings)
+            icons.style = IconStyle(home.iconSizePx, settings.iconPack)
+            folderIcons.clear()
+        }
         if (installed.isNotEmpty()) {
-            if (!layout.ready) {
+            if (!saved.ready) {
                 val packages = installed.map { it.id to it.packageName }
-                val starter = starterLayout(packages, everydayPackages(), home.grids, layout.pages)
+                val starter = starterLayout(packages, everydayPackages(), home.grids, saved.pages)
                 return launcherApp.updateLayout { if (it.ready) it else starter }
             }
-            val cleaned = layout.keepOnly(apps.keys)
-            if (cleaned != layout) return launcherApp.updateLayout { it.keepOnly(apps.keys) }
+            val cleaned = saved.keepOnly(apps.keys)
+            if (cleaned != saved) return launcherApp.updateLayout { it.keepOnly(apps.keys) }
         }
+        // While the grid is being changed, items that no longer fit only move in the preview.
+        val layout = saved.fit(home.grids)
         home.show(layout.pages, withContext(Dispatchers.Default) { looksOf(layout) })
         widgets.deleteUnused(layout.items.mapNotNullTo(HashSet()) { (it.item as? WidgetItem)?.widgetId })
         WallpaperManager.getInstance(this)
@@ -150,6 +173,7 @@ class LauncherActivity : ComponentActivity() {
         drawer
         search
         folder
+        settingsOverlay
         icons.prepare(installed)
     }
 
@@ -197,6 +221,7 @@ class LauncherActivity : ComponentActivity() {
         widgets.stop()
         search.close(animate = false)
         folder.close(animate = false)
+        settingsOverlay.close()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -207,6 +232,7 @@ class LauncherActivity : ComponentActivity() {
     /** Closes the topmost panel. Returns false if nothing was open. */
     private fun closeOverlays(): Boolean = when {
         resizeFrame != null -> true.also { endResize() }
+        settingsOverlay.isOpen -> true.also { settingsOverlay.close() }
         widgetPicker.isOpen -> true.also { widgetPicker.close() }
         folder.isOpen -> true.also { folder.close() }
         search.isOpen -> true.also { search.close() }
@@ -249,18 +275,25 @@ class LauncherActivity : ComponentActivity() {
                 openFolder(item.id)
                 return false
             }
-            val action = if (!up) settings.swipeDown else if (onDock) settings.dockSwipeUp else settings.swipeUp
-            when (action) {
-                SwipeAction.NONE -> Unit
-                SwipeAction.SEARCH -> openSearch()
-                SwipeAction.NOTIFICATIONS -> openNotifications()
-                SwipeAction.DRAWER -> drawer.startDrag()
-            }
-            return action == SwipeAction.DRAWER
+            val settings = home.settings
+            val swipe = if (!up) settings.swipeDown else if (onDock) settings.dockSwipeUp else settings.swipeUp
+            return perform(swipe)
         }
 
         override fun onSwipeMove(dy: Float) = drawer.dragBy(dy)
         override fun onSwipeEnd(velocityY: Float) = drawer.endDrag(velocityY)
+    }
+
+    /** Returns true when the drawer now follows the finger. */
+    private fun perform(swipe: Swipe): Boolean {
+        when (swipe.action) {
+            SwipeAction.NONE -> Unit
+            SwipeAction.SEARCH -> openSearch()
+            SwipeAction.NOTIFICATIONS -> openNotifications()
+            SwipeAction.DRAWER -> drawer.startDrag()
+            SwipeAction.APP -> apps[swipe.appId]?.let { launchApp(it, home, Rect(0, 0, home.width, home.height)) }
+        }
+        return swipe.action == SwipeAction.DRAWER
     }
 
     private val dragActions = object : HomeDrag.Actions {
@@ -299,6 +332,10 @@ class LauncherActivity : ComponentActivity() {
         item(R.string.widgets) {
             widgetPicker.bringToFront()
             widgetPicker.open()
+        }
+        item(R.string.settings) {
+            settingsOverlay.bringToFront()
+            settingsOverlay.open()
         }
         item(R.string.wallpaper) { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
     }

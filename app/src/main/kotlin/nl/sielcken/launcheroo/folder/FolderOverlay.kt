@@ -42,7 +42,6 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,7 +59,6 @@ import kotlin.math.roundToInt
 class FolderOverlay(
     context: Context,
     private val icons: IconStore,
-    private val iconSize: Dp,
     private val onLaunch: LaunchFromView,
     private val onLongPress: (folderId: Long, App) -> Unit,
     private val onEdited: (folderId: Long, FolderItem) -> Unit,
@@ -177,7 +175,7 @@ class FolderOverlay(
                 LazyVerticalGrid(GridCells.Fixed(window.columns), state = scroll, modifier = Modifier.weight(1f)) {
                     items(apps, key = { it.id }) { app ->
                         AppCell(
-                            app, icons, iconSize, onLaunch,
+                            app, icons, onLaunch,
                             onLongPress = { onLongPress(folderId, it) },
                             modifier = Modifier.animateItem().height(CELL_HEIGHT.dp)
                                 .alpha(if (app.id == dragged) 0f else 1f),

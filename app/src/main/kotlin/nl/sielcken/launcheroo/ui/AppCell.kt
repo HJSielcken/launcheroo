@@ -23,12 +23,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import nl.sielcken.launcheroo.apps.App
@@ -46,14 +46,15 @@ typealias LaunchFromView = (App, View, android.graphics.Rect) -> Unit
 fun AppCell(
     app: App,
     icons: IconStore,
-    iconSize: Dp,
     onLaunch: LaunchFromView,
     onLongPress: (App) -> Unit,
     modifier: Modifier = Modifier,
     labelLines: Int = 1,
 ) {
     val view = LocalView.current
-    val icon by produceState(icons.cached(app), app) { value = icons.get(app) }
+    val style = icons.style
+    val iconSize = with(LocalDensity.current) { style.sizePx.toDp() }
+    val icon by produceState(icons.cached(app), app, style) { value = icons.get(app) }
     var bounds by remember { mutableStateOf(Rect.Zero) }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,

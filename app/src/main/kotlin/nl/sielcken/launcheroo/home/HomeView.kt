@@ -12,6 +12,7 @@ import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import nl.sielcken.launcheroo.R
+import nl.sielcken.launcheroo.settings.Settings
 import nl.sielcken.launcheroo.widget.WidgetView
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -23,7 +24,7 @@ data class ItemLook(val placed: PlacedItem, val icon: Bitmap?, val label: String
 @SuppressLint("ViewConstructor")
 class HomeView(
     context: Context,
-    private val settings: HomeSettings,
+    settings: Settings,
     private val listener: Listener,
 ) : LinearLayout(context) {
 
@@ -40,8 +41,10 @@ class HomeView(
         fun onSwipeEnd(velocityY: Float)
     }
 
-    val iconSizePx = dp(BASE_ICON_DP * settings.iconScale)
-    val grids = HomeGrids(GridSize(settings.columns, settings.rows), GridSize(settings.dockIcons, 1))
+    var settings = settings
+        private set
+    val iconSizePx get() = dp(BASE_ICON_DP * settings.iconPercent / 100)
+    val grids get() = HomeGrids(GridSize(settings.columns, settings.rows), GridSize(settings.dockIcons, 1))
 
     private val indicator = PageIndicator(context)
     val pager = HomePager(context) {
@@ -80,13 +83,31 @@ class HomeView(
             addView(indicator, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(2f), Gravity.BOTTOM))
         }
         addView(workspace, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        addView(dock, LayoutParams(LayoutParams.MATCH_PARENT, iconSizePx + 2 * dp(DOCK_PADDING_DP)))
+        addView(dock, LayoutParams(LayoutParams.MATCH_PARENT, dockHeight))
     }
 
     private fun itemAt(x: Float, y: Float): Shown? = shown.values.find {
         (it.look.placed.page == DOCK || it.look.placed.page == pager.currentPage) &&
             boundsOf(it.view).contains(x.toInt(), y.toInt())
     }
+
+    /** Call [show] afterwards with icons of the new size. */
+    fun change(settings: Settings) {
+        val labelsChanged = this.settings.homeLabels != settings.homeLabels
+        this.settings = settings
+        for (page in 0 until pager.childCount) gridOf(page)?.grid = grids.page
+        dock.grid = grids.dock
+        dock.layoutParams.height = dockHeight
+        dock.requestLayout()
+        if (labelsChanged) {
+            shown.values.filter { it.view is AppIconView }.forEach {
+                remove(it.view)
+                shown.remove(it.look.placed.id)
+            }
+        }
+    }
+
+    private val dockHeight get() = iconSizePx + 2 * dp(DOCK_PADDING_DP)
 
     /** Shows [looks], changing only the views that are different from what is on screen. */
     fun show(pages: Int, looks: List<ItemLook>) {
@@ -141,7 +162,7 @@ class HomeView(
                 }
             }
         }
-        val labelSize = settings.labelSizeSp.takeIf { look.placed.page != DOCK }
+        val labelSize = LABEL_SP.takeIf { settings.homeLabels && look.placed.page != DOCK }
         return AppIconView(context, look.icon, look.label, labelSize).apply {
             setOnClickListener { shown[id]?.let { listener.onItemClick(it.look.placed, this) } }
             setOnLongClickListener {
@@ -191,5 +212,6 @@ class HomeView(
     private companion object {
         const val BASE_ICON_DP = 48f
         const val DOCK_PADDING_DP = 7f
+        const val LABEL_SP = 13f
     }
 }

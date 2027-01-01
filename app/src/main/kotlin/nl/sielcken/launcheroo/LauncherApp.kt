@@ -13,6 +13,7 @@ import nl.sielcken.launcheroo.apps.AppRepository
 import nl.sielcken.launcheroo.data.LaunchHistory
 import nl.sielcken.launcheroo.data.jsonStore
 import nl.sielcken.launcheroo.home.HomeLayout
+import nl.sielcken.launcheroo.settings.Settings
 
 /** Holds what must outlive the activity, so returning home never reloads the app list. */
 class LauncherApp : Application() {
@@ -28,6 +29,18 @@ class LauncherApp : Application() {
 
     private val layoutStore by lazy {
         jsonStore(this, scope, "home-layout.json", HomeLayout.serializer(), HomeLayout())
+    }
+
+    private val settingsStore by lazy {
+        jsonStore(this, scope, "settings.json", Settings.serializer(), Settings())
+    }
+
+    /** Null until they have been read from disk. */
+    val savedSettings: StateFlow<Settings?> by lazy { settingsStore.data.stateIn(scope, SharingStarted.Eagerly, null) }
+    val settings: StateFlow<Settings> by lazy { settingsStore.data.stateIn(scope, SharingStarted.Eagerly, Settings()) }
+
+    fun updateSettings(change: (Settings) -> Settings) {
+        scope.launch { settingsStore.updateData { change(it) } }
     }
 
     /** Null until it has been read from disk. */

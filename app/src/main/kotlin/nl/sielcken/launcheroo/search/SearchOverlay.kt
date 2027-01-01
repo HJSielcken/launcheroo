@@ -53,7 +53,6 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.StateFlow
@@ -77,7 +76,6 @@ class SearchOverlay(
     private val appFlow: StateFlow<List<App>?>,
     private val historyFlow: StateFlow<LaunchHistory>,
     private val icons: IconStore,
-    private val iconSize: Dp,
     private val onLaunch: LaunchFromView,
     private val onLongPress: (App) -> Unit,
     private val onSearchStore: (String) -> Unit,
@@ -167,7 +165,7 @@ class SearchOverlay(
                     modifier = Modifier.weight(1f, fill = false).testTag("search_results"),
                 ) {
                     items(shown, key = { it.id }) { app ->
-                        AppCell(app, icons, iconSize, onLaunch, onLongPress, Modifier.height(99.dp), labelLines = 2)
+                        AppCell(app, icons, onLaunch, onLongPress, Modifier.height(99.dp), labelLines = 2)
                     }
                 }
             }

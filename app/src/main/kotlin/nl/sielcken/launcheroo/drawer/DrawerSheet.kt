@@ -7,16 +7,17 @@ import android.view.HapticFeedbackConstants
 import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.flow.StateFlow
 import nl.sielcken.launcheroo.apps.App
 import nl.sielcken.launcheroo.apps.IconStore
 import nl.sielcken.launcheroo.data.LaunchHistory
+import nl.sielcken.launcheroo.settings.Settings
 import nl.sielcken.launcheroo.ui.LaunchFromView
 import kotlin.math.abs
 
@@ -27,7 +28,7 @@ class DrawerSheet(
     apps: StateFlow<List<App>?>,
     history: StateFlow<LaunchHistory>,
     icons: IconStore,
-    iconSize: Dp,
+    settings: StateFlow<Settings>,
     onLaunch: LaunchFromView,
     onLongPress: (App) -> Unit,
     onSearch: () -> Unit,
@@ -45,7 +46,8 @@ class DrawerSheet(
         addView(
             ComposeView(context).apply {
                 setContent {
-                    DrawerContent(apps, history, icons, iconSize, onLaunch, onLongPress, onSearch, pullToClose)
+                    val columns = settings.collectAsState().value.drawerColumns
+                    DrawerContent(apps, history, icons, columns, onLaunch, onLongPress, onSearch, pullToClose)
                 }
             },
         )

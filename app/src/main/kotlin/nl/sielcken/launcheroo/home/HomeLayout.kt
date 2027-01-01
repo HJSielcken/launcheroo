@@ -75,6 +75,30 @@ data class HomeLayout(
         return null
     }
 
+    /** Makes everything fit: items outside the grids move to the first free place, on new pages if needed. */
+    fun fit(grids: HomeGrids): HomeLayout {
+        fun size(placed: PlacedItem) = placed.area.copy(
+            width = placed.area.width.coerceAtMost(grids.page.unitsX),
+            height = placed.area.height.coerceAtMost(grids.page.unitsY),
+        )
+        val (inside, outside) = items.partition { it.area in grids.of(it.page) }
+        var layout = copy(items = inside)
+        for (placed in outside) {
+            val (_, _, width, height) = size(placed)
+            val startPage = placed.page.coerceAtLeast(0)
+            val (page, area) = layout.firstFree(width, height, startPage, grids)
+                ?: (layout.pages to CellArea(0, 0, width, height))
+            layout = layout.copy(
+                items = layout.items + placed.copy(page = page, area = area),
+                pages = maxOf(layout.pages, page + 1),
+            )
+        }
+        return layout
+    }
+
+    /** Sets the number of pages, but never removes a page that has something on it. */
+    fun withPages(count: Int) = copy(pages = maxOf(count, 1, (items.maxOfOrNull { it.page } ?: 0) + 1))
+
     /** Two items of the same size trade places. */
     fun swap(first: Long, second: Long): HomeLayout {
         val a = get(first) ?: return this

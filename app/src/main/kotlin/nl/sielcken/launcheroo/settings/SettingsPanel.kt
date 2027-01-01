@@ -1,0 +1,240 @@
+package nl.sielcken.launcheroo.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import nl.sielcken.launcheroo.R
+import nl.sielcken.launcheroo.apps.App
+import nl.sielcken.launcheroo.apps.installedIconPacks
+import nl.sielcken.launcheroo.ui.PanelColor
+import kotlin.math.roundToInt
+
+/** The number of home pages is part of the layout, not of the settings. */
+class SettingsPages(val count: Flow<Int>, val onChange: (Int) -> Unit)
+
+@Composable
+fun SettingsPanel(
+    settingsFlow: StateFlow<Settings>,
+    appFlow: StateFlow<List<App>?>,
+    pages: SettingsPages,
+    onChange: ((Settings) -> Settings) -> Unit,
+    onDone: () -> Unit,
+) {
+    val settings by settingsFlow.collectAsState()
+    val apps = appFlow.collectAsState().value.orEmpty()
+    val pageCount by pages.count.collectAsState(1)
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(PanelColor, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+            .navigationBarsPadding()
+            .semantics { testTagsAsResourceId = true },
+    ) {
+        Row(Modifier.padding(start = 24.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.settings), Modifier.weight(1f), Color.White, fontSize = 20.sp)
+            TextButton(onDone) { Text(stringResource(R.string.done)) }
+        }
+        Column(Modifier.verticalScroll(rememberScrollState()).testTag("settings_list")) {
+            Header(R.string.home_screen)
+            Stepper(R.string.columns, settings.columns, Settings.COLUMNS) { n -> onChange { it.copy(columns = n) } }
+            Stepper(R.string.rows, settings.rows, Settings.ROWS) { n -> onChange { it.copy(rows = n) } }
+            Stepper(R.string.pages, pageCount, 1..Settings.MAX_PAGES, pages.onChange)
+            Toggle(R.string.app_names, settings.homeLabels) { on -> onChange { it.copy(homeLabels = on) } }
+
+            Header(R.string.icons)
+            IconPackRow(settings.iconPack) { pack -> onChange { it.copy(iconPack = pack) } }
+            IconSizeRow(settings.iconPercent) { percent -> onChange { it.copy(iconPercent = percent) } }
+
+            Header(R.string.dock_and_drawer)
+            Stepper(R.string.dock_icons, settings.dockIcons, Settings.DOCK_ICONS) { n ->
+                onChange { it.copy(dockIcons = n) }
+            }
+            Stepper(R.string.drawer_columns, settings.drawerColumns, Settings.DRAWER_COLUMNS) { n ->
+                onChange { it.copy(drawerColumns = n) }
+            }
+
+            Header(R.string.gestures)
+            SwipeRow(R.string.swipe_up, settings.swipeUp, apps) { swipe -> onChange { it.copy(swipeUp = swipe) } }
+            SwipeRow(R.string.swipe_down, settings.swipeDown, apps) { swipe -> onChange { it.copy(swipeDown = swipe) } }
+            SwipeRow(R.string.dock_swipe_up, settings.dockSwipeUp, apps) { swipe ->
+                onChange { it.copy(dockSwipeUp = swipe) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(title: Int) = Text(
+    stringResource(title),
+    Modifier.padding(start = 24.dp, top = 20.dp, bottom = 4.dp),
+    Color.Gray,
+    fontSize = 14.sp,
+    fontWeight = FontWeight.Medium,
+)
+
+@Composable
+private fun SettingRow(title: String, modifier: Modifier = Modifier, value: String? = null, end: @Composable () -> Unit = {}) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White)
+            if (value != null) Text(value, color = Color.Gray, fontSize = 13.sp)
+        }
+        end()
+    }
+}
+
+@Composable
+private fun Stepper(title: Int, value: Int, range: IntRange, onChange: (Int) -> Unit) {
+    val name = stringResource(title)
+    SettingRow(name) {
+        val fewer = stringResource(R.string.fewer, name)
+        val more = stringResource(R.string.more, name)
+        TextButton({ onChange(value - 1) }, Modifier.semantics { contentDescription = fewer }, value > range.first) {
+            Text("−", fontSize = 22.sp)
+        }
+        Text("$value", Modifier.widthIn(min = 28.dp), Color.White, textAlign = TextAlign.Center)
+        TextButton({ onChange(value + 1) }, Modifier.semantics { contentDescription = more }, value < range.last) {
+            Text("+", fontSize = 22.sp)
+        }
+    }
+}
+
+@Composable
+private fun Toggle(title: Int, checked: Boolean, onChange: (Boolean) -> Unit) = SettingRow(
+    stringResource(title),
+    Modifier.toggleable(checked, role = Role.Switch, onValueChange = onChange),
+) { Switch(checked, onCheckedChange = null) }
+
+@Composable
+private fun IconSizeRow(percent: Int, onChange: (Int) -> Unit) {
+    // Icons are only drawn again when the finger lets go.
+    var dragged by remember(percent) { mutableStateOf(percent) }
+    SettingRow(stringResource(R.string.icon_size), value = "$dragged%") {
+        Slider(
+            value = dragged.toFloat(),
+            onValueChange = { dragged = (it / 5).roundToInt() * 5 },
+            onValueChangeFinished = { onChange(dragged) },
+            valueRange = Settings.ICON_PERCENT.run { first.toFloat()..last.toFloat() },
+            modifier = Modifier.widthIn(max = 200.dp),
+        )
+    }
+}
+
+@Composable
+private fun IconPackRow(selected: String?, onPick: (String?) -> Unit) {
+    val context = LocalContext.current
+    val packs by produceState(emptyList<Pair<String, String>>()) {
+        value = withContext(Dispatchers.IO) { installedIconPacks(context.packageManager) }
+    }
+    var open by remember { mutableStateOf(false) }
+    val none = stringResource(R.string.own_icons)
+    SettingRow(
+        stringResource(R.string.icon_pack),
+        Modifier.clickable { open = true },
+        value = packs.find { it.first == selected }?.second ?: none,
+    )
+    if (open) {
+        val choices = listOf(null to none) + packs
+        ChoiceDialog(R.string.icon_pack, choices.map { it.second }, { open = false }) { onPick(choices[it].first) }
+    }
+}
+
+@Composable
+private fun SwipeRow(title: Int, swipe: Swipe, apps: List<App>, onPick: (Swipe) -> Unit) {
+    var choosing by remember { mutableStateOf(false) }
+    var choosingApp by remember { mutableStateOf(false) }
+    val names = SwipeAction.entries.map { stringResource(it.title) }
+    SettingRow(
+        stringResource(title),
+        Modifier.clickable { choosing = true },
+        value = apps.takeIf { swipe.action == SwipeAction.APP }?.find { it.id == swipe.appId }?.label
+            ?: names[swipe.action.ordinal],
+    )
+    if (choosing) {
+        ChoiceDialog(title, names, { choosing = false }) {
+            val action = SwipeAction.entries[it]
+            if (action == SwipeAction.APP) choosingApp = true else onPick(Swipe(action))
+        }
+    }
+    if (choosingApp) {
+        ChoiceDialog(title, apps.map { it.label }, { choosingApp = false }) {
+            onPick(Swipe(SwipeAction.APP, apps[it].id))
+        }
+    }
+}
+
+private val SwipeAction.title
+    get() = when (this) {
+        SwipeAction.NONE -> R.string.action_none
+        SwipeAction.SEARCH -> R.string.action_search
+        SwipeAction.DRAWER -> R.string.action_drawer
+        SwipeAction.NOTIFICATIONS -> R.string.action_notifications
+        SwipeAction.APP -> R.string.action_app
+    }
+
+@Composable
+private fun ChoiceDialog(title: Int, choices: List<String>, onDismiss: () -> Unit, onPick: (Int) -> Unit) = AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(stringResource(title)) },
+    text = {
+        LazyColumn {
+            items(choices.size) { index ->
+                Box(
+                    contentAlignment = Alignment.CenterStart,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
+                        onDismiss()
+                        onPick(index)
+                    },
+                ) { Text(choices[index]) }
+            }
+        }
+    },
+    confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } },
+)

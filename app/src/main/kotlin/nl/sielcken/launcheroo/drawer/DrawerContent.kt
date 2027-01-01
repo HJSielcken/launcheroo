@@ -46,7 +46,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,14 +63,12 @@ import nl.sielcken.launcheroo.ui.LaunchFromView
 import nl.sielcken.launcheroo.ui.PanelColor
 import kotlin.math.roundToInt
 
-private const val COLUMNS = 5
-
 @Composable
 fun DrawerContent(
     appFlow: StateFlow<List<App>?>,
     historyFlow: StateFlow<LaunchHistory>,
     icons: IconStore,
-    iconSize: Dp,
+    columns: Int,
     onLaunch: LaunchFromView,
     onLongPress: (App) -> Unit,
     onSearch: () -> Unit,
@@ -79,8 +76,8 @@ fun DrawerContent(
 ) {
     val apps = appFlow.collectAsState().value.orEmpty()
     val history by historyFlow.collectAsState()
-    val suggested = remember(apps, history) {
-        appsForTab(SearchTab.FREQUENT, apps, history, System.currentTimeMillis(), COLUMNS)
+    val suggested = remember(apps, history, columns) {
+        appsForTab(SearchTab.FREQUENT, apps, history, System.currentTimeMillis(), columns)
             .filter { it.id in history.records }
     }
     val gridState = rememberLazyGridState()
@@ -96,13 +93,13 @@ fun DrawerContent(
         SearchButton(onSearch)
         Box(Modifier.weight(1f)) {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(COLUMNS),
+                columns = GridCells.Fixed(columns),
                 state = gridState,
                 modifier = Modifier.fillMaxSize().testTag("drawer_apps"),
             ) {
                 if (suggested.isNotEmpty()) {
                     items(suggested, key = { "suggested ${it.id}" }) { app ->
-                        AppCell(app, icons, iconSize, onLaunch, onLongPress, Modifier.height(CELL_HEIGHT))
+                        AppCell(app, icons, onLaunch, onLongPress, Modifier.height(CELL_HEIGHT))
                     }
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().height(1.dp)
@@ -110,7 +107,7 @@ fun DrawerContent(
                     }
                 }
                 items(apps, key = { it.id }) { app ->
-                    AppCell(app, icons, iconSize, onLaunch, onLongPress, Modifier.height(CELL_HEIGHT))
+                    AppCell(app, icons, onLaunch, onLongPress, Modifier.height(CELL_HEIGHT))
                 }
             }
             val headerItems = if (suggested.isEmpty()) 0 else suggested.size + 1
