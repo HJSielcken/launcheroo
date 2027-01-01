@@ -22,8 +22,8 @@ class DragLayer(context: Context) : FrameLayout(context) {
 
     /** One long press. It becomes a drag once the finger moves. */
     interface Session {
-        /** What follows the finger. */
-        val image: Bitmap
+        /** What follows the finger, if anything. */
+        val image: Bitmap?
 
         /** The finger started moving. */
         fun onDragStart()

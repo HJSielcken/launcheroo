@@ -29,8 +29,7 @@ private const val FOLDER_RADIUS = 0.3f
 fun dropTarget(layout: HomeLayout, grids: HomeGrids, source: DragSource, point: DragPoint): DropTarget? {
     val grid = grids.of(point.page)
     val moving = (source as? DragSource.OnHome)?.let { layout[it.id] ?: return null }
-    val isWidget = moving != null && moving.item !is AppItem && moving.item !is FolderItem
-    if (isWidget) {
+    if (moving?.item is WidgetItem) {
         if (point.page == DOCK) return null
         val size = moving.area
         val area = size.copy(
@@ -47,7 +46,7 @@ fun dropTarget(layout: HomeLayout, grids: HomeGrids, source: DragSource, point: 
 
     val there = layout.items.find { it.page == point.page && it.id != moving?.id && it.area.overlaps(area) }
         ?: return null
-    if (there.item !is AppItem && there.item !is FolderItem) return null
+    if (there.item is WidgetItem) return null
     val nearMiddle = abs(point.x - column - 0.5f) < FOLDER_RADIUS && abs(point.y - row - 0.5f) < FOLDER_RADIUS
     return when {
         nearMiddle && moving?.item !is FolderItem -> DropTarget.Folder(there.page, there.area, there.id)

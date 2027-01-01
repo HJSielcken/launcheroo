@@ -24,6 +24,15 @@ data class FolderItem(
 ) : HomeItem
 
 @Serializable
+@SerialName("widget")
+data class WidgetItem(
+    /** Package and class of the widget, as in ComponentName.flattenToString. */
+    val provider: String,
+    /** Android's id for this widget, or 0 while it still has to be set up. */
+    val widgetId: Int = 0,
+) : HomeItem
+
+@Serializable
 data class PlacedItem(val id: Long, val page: Int, val area: CellArea, val item: HomeItem)
 
 data class HomeGrids(val page: GridSize, val dock: GridSize) {
@@ -52,6 +61,19 @@ data class HomeLayout(
     fun replace(id: Long, item: HomeItem) = edit(id) { it.copy(item = item) }
 
     fun place(id: Long, page: Int, area: CellArea) = edit(id) { it.copy(page = page, area = area) }
+
+    /** The first place with room for [width] by [height], looking on [startPage] and the pages after it. */
+    fun firstFree(width: Int, height: Int, startPage: Int, grids: HomeGrids): Pair<Int, CellArea>? {
+        for (page in startPage until pages) {
+            for (y in 0..grids.page.unitsY - height step UNITS_PER_CELL) {
+                for (x in 0..grids.page.unitsX - width step UNITS_PER_CELL) {
+                    val area = CellArea(x, y, width, height)
+                    if (isFree(page, area, grids)) return page to area
+                }
+            }
+        }
+        return null
+    }
 
     /** Two items of the same size trade places. */
     fun swap(first: Long, second: Long): HomeLayout {
@@ -82,6 +104,8 @@ data class HomeLayout(
                 val left = item.appIds.filter { it in installed }
                 if (left.size == item.appIds.size) layout else layout.withApps(placed.id, item, left)
             }
+            // A widget can return after an update of its app, so only its owner removes it.
+            is WidgetItem -> layout
         }
     }
 

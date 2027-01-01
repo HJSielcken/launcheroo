@@ -12,7 +12,7 @@ class FolderDrag(
 ) : DragLayer.Session {
     private var left = false
 
-    override val image: Bitmap get() = outside.image
+    override val image: Bitmap? get() = outside.image
 
     override fun onDragStart() = Unit
 

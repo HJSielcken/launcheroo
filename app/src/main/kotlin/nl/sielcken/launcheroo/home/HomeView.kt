@@ -7,14 +7,17 @@ import android.graphics.Rect
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import nl.sielcken.launcheroo.R
+import nl.sielcken.launcheroo.widget.WidgetView
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /** How an item looks right now. Items that compare equal keep their view. */
-data class ItemLook(val placed: PlacedItem, val icon: Bitmap, val label: String)
+data class ItemLook(val placed: PlacedItem, val icon: Bitmap?, val label: String)
 
 /** The home pages above the dock, drawn straight on the wallpaper. */
 @SuppressLint("ViewConstructor")
@@ -27,7 +30,9 @@ class HomeView(
     interface Listener {
         fun onPageScrolled(position: Float)
         fun onItemClick(item: PlacedItem, view: AppIconView)
-        fun onItemLongClick(item: PlacedItem, view: AppIconView)
+        fun onItemLongClick(item: PlacedItem, view: View)
+        fun onEmptyLongClick()
+        fun createWidgetView(item: PlacedItem, widget: WidgetItem): View
 
         /** A vertical swipe that started on [item], or on an empty spot. Return true to follow the finger. */
         fun onSwipeStart(item: PlacedItem?, view: View?, up: Boolean, onDock: Boolean): Boolean
@@ -53,10 +58,14 @@ class HomeView(
         context,
         object : VerticalSwipes.Listener {
             override fun onSwipeStart(downX: Float, downY: Float, up: Boolean): Boolean {
-                val x = downX.toInt()
-                val y = downY.toInt()
-                val item = shown.values.find { boundsOf(it.view).contains(x, y) && isOnScreen(it.look.placed) }
+                val item = itemAt(downX, downY)
                 return listener.onSwipeStart(item?.look?.placed, item?.view, up, onDock = y >= dock.top)
+            }
+
+            override fun isTakenAt(x: Float, y: Float): Boolean {
+                val widget = itemAt(x, y)?.view as? WidgetView ?: return false
+                val bounds = boundsOf(widget)
+                return widget.hasListAt(x.toInt() - bounds.left, y.toInt() - bounds.top)
             }
 
             override fun onSwipeMove(dy: Float) = listener.onSwipeMove(dy)
@@ -72,6 +81,11 @@ class HomeView(
         }
         addView(workspace, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         addView(dock, LayoutParams(LayoutParams.MATCH_PARENT, iconSizePx + 2 * dp(DOCK_PADDING_DP)))
+    }
+
+    private fun itemAt(x: Float, y: Float): Shown? = shown.values.find {
+        (it.look.placed.page == DOCK || it.look.placed.page == pager.currentPage) &&
+            boundsOf(it.view).contains(x.toInt(), y.toInt())
     }
 
     /** Shows [looks], changing only the views that are different from what is on screen. */
@@ -114,12 +128,19 @@ class HomeView(
         )
     }
 
-    private fun isOnScreen(item: PlacedItem) = item.page == DOCK || item.page == pager.currentPage
-
     private fun remove(view: View) = (view.parent as? CellGridView)?.removeView(view)
 
     private fun createView(look: ItemLook): View {
         val id = look.placed.id
+        val item = look.placed.item
+        if (look.icon == null || item is WidgetItem) {
+            return listener.createWidgetView(look.placed, item as WidgetItem).apply {
+                setOnLongClickListener {
+                    shown[id]?.let { listener.onItemLongClick(it.look.placed, this) }
+                    true
+                }
+            }
+        }
         val labelSize = settings.labelSizeSp.takeIf { look.placed.page != DOCK }
         return AppIconView(context, look.icon, look.label, labelSize).apply {
             setOnClickListener { shown[id]?.let { listener.onItemClick(it.look.placed, this) } }
@@ -128,6 +149,27 @@ class HomeView(
                 true
             }
         }
+    }
+
+    private val emptyLongPress = Runnable { listener.onEmptyLongClick() }
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private var downX = 0f
+    private var downY = 0f
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                if (itemAt(downX, downY) == null) {
+                    postDelayed(emptyLongPress, ViewConfiguration.getLongPressTimeout().toLong())
+                }
+            }
+            MotionEvent.ACTION_MOVE ->
+                if (hypot(event.x - downX, event.y - downY) > touchSlop) removeCallbacks(emptyLongPress)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> removeCallbacks(emptyLongPress)
+        }
+        return super.dispatchTouchEvent(event)
     }
 
     override fun onInterceptTouchEvent(event: MotionEvent) = swipes.onTouch(event)

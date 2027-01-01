@@ -37,6 +37,7 @@ android {
 
 dependencies {
     implementation(libs.androidx.activity)
+    implementation(libs.androidx.core)
     implementation(libs.androidx.datastore)
     implementation(libs.androidx.lifecycle.runtime)
     implementation(platform(libs.compose.bom))

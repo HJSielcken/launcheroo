@@ -4,20 +4,25 @@ import android.annotation.SuppressLint
 import android.app.ActivityOptions
 import android.app.WallpaperManager
 import android.app.role.RoleManager
+import android.appwidget.AppWidgetProviderInfo
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Picture
 import android.graphics.Rect
+import android.graphics.RectF
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
 import android.util.Log
+import android.view.Menu
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.PopupMenu
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
@@ -52,15 +57,25 @@ import nl.sielcken.launcheroo.home.HomeView
 import nl.sielcken.launcheroo.home.ItemLook
 import nl.sielcken.launcheroo.home.PlacedItem
 import nl.sielcken.launcheroo.home.SwipeAction
+import nl.sielcken.launcheroo.home.UNITS_PER_CELL
+import nl.sielcken.launcheroo.home.WidgetItem
 import nl.sielcken.launcheroo.home.drop
 import nl.sielcken.launcheroo.home.starterLayout
 import nl.sielcken.launcheroo.search.SearchOverlay
+import nl.sielcken.launcheroo.widget.ResizeFrame
+import nl.sielcken.launcheroo.widget.WidgetPicker
+import nl.sielcken.launcheroo.widget.Widgets
 import java.util.concurrent.ConcurrentHashMap
 
 class LauncherActivity : ComponentActivity() {
     private val settings = HomeSettings()
     private val launcherApp get() = application as LauncherApp
     private val roleRequest = registerForActivityResult(StartActivityForResult()) {}
+    private val widgetPermission = registerForActivityResult(StartActivityForResult()) {
+        widgets.onBindResult(it.resultCode == RESULT_OK)
+    }
+    private val widgets by lazy { Widgets(this, widgetPermission::launch) }
+    private var resizeFrame: View? = null
     private lateinit var content: DragLayer
     private lateinit var home: HomeView
     private lateinit var icons: IconStore
@@ -87,6 +102,13 @@ class LauncherActivity : ComponentActivity() {
             onEdited = { id, item -> launcherApp.updateLayout { it.replace(id, item) } },
         ).also(content::addView)
     }
+
+    private val widgetPicker by lazy {
+        WidgetPicker(this, { widgets.cellsOf(it, home.grids, cellWidth, cellHeight) }, ::addWidget)
+            .also(content::addView)
+    }
+    private val cellWidth get() = home.pager.width.toFloat() / home.grids.page.columns
+    private val cellHeight get() = home.pager.height.toFloat() / home.grids.page.rows
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -122,6 +144,7 @@ class LauncherActivity : ComponentActivity() {
             if (cleaned != layout) return launcherApp.updateLayout { it.keepOnly(apps.keys) }
         }
         home.show(layout.pages, withContext(Dispatchers.Default) { looksOf(layout) })
+        widgets.deleteUnused(layout.items.mapNotNullTo(HashSet()) { (it.item as? WidgetItem)?.widgetId })
         WallpaperManager.getInstance(this)
             .setWallpaperOffsetSteps(1f / (layout.pages - 1).coerceAtLeast(1), 1f)
         drawer
@@ -144,6 +167,7 @@ class LauncherActivity : ComponentActivity() {
             }
             icon?.let { ItemLook(placed, it, item.name) }
         }
+        is WidgetItem -> ItemLook(placed, icon = null, label = "")
     }
 
     /** Folder previews by what they show, so an unchanged folder keeps its picture. */
@@ -158,8 +182,19 @@ class LauncherActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        widgets.start()
+    }
+
+    @Deprecated("Widget setup screens can only answer this way.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!widgets.onActivityResult(requestCode, resultCode)) super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun onStop() {
         super.onStop()
+        widgets.stop()
         search.close(animate = false)
         folder.close(animate = false)
     }
@@ -171,6 +206,8 @@ class LauncherActivity : ComponentActivity() {
 
     /** Closes the topmost panel. Returns false if nothing was open. */
     private fun closeOverlays(): Boolean = when {
+        resizeFrame != null -> true.also { endResize() }
+        widgetPicker.isOpen -> true.also { widgetPicker.close() }
         folder.isOpen -> true.also { folder.close() }
         search.isOpen -> true.also { search.close() }
         drawer.isOpen -> true.also { drawer.close() }
@@ -188,11 +225,24 @@ class LauncherActivity : ComponentActivity() {
                     if (content.tapOpensFirst && first != null) launchApp(first, view, view.iconBounds)
                     else openFolder(item.id)
                 }
+                is WidgetItem -> Unit
             }
         }
 
-        override fun onItemLongClick(item: PlacedItem, view: AppIconView) =
-            startDrag(DragSource.OnHome(item.id), view.icon, view)
+        override fun onItemLongClick(item: PlacedItem, view: View) =
+            startDrag(DragSource.OnHome(item.id), (view as? AppIconView)?.icon ?: pictureOf(view), view)
+
+        override fun onEmptyLongClick() = content.startSession(object : DragLayer.Session {
+            override val image = null
+            override fun onDragStart() = Unit
+            override fun onDragMove(x: Float, y: Float) = Unit
+            override fun onDrop(x: Float, y: Float) = Unit
+            override fun onReleasedInPlace() = showHomeMenu()
+            override fun onCancel() = Unit
+        })
+
+        override fun createWidgetView(item: PlacedItem, widget: WidgetItem): View =
+            widgets.createView(this@LauncherActivity, widget) { setUpWidget(item.id, widget) }
 
         override fun onSwipeStart(item: PlacedItem?, view: View?, up: Boolean, onDock: Boolean): Boolean {
             if (up && (item?.item as? FolderItem)?.swipeOpens == true) {
@@ -237,6 +287,66 @@ class LauncherActivity : ComponentActivity() {
         }
     }
 
+    /** A copy of what a view looks like. Widgets may use images that only the GPU can draw. */
+    private fun pictureOf(view: View): Bitmap {
+        val picture = Picture()
+        view.draw(picture.beginRecording(view.width, view.height))
+        picture.endRecording()
+        return Bitmap.createBitmap(picture)
+    }
+
+    private fun showHomeMenu() = showPopup {
+        item(R.string.widgets) {
+            widgetPicker.bringToFront()
+            widgetPicker.open()
+        }
+        item(R.string.wallpaper) { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
+    }
+
+    private fun addWidget(info: AppWidgetProviderInfo) {
+        widgetPicker.close()
+        val (columns, rows) = widgets.cellsOf(info, home.grids, cellWidth, cellHeight)
+        val width = columns * UNITS_PER_CELL
+        val height = rows * UNITS_PER_CELL
+        val startPage = home.pager.currentPage
+        if (launcherApp.layout.value?.firstFree(width, height, startPage, home.grids) == null) {
+            Toast.makeText(this, R.string.no_room, Toast.LENGTH_LONG).show()
+            return
+        }
+        widgets.setUp(info) { widget ->
+            launcherApp.updateLayout { layout ->
+                val (page, area) = layout.firstFree(width, height, startPage, home.grids) ?: return@updateLayout layout
+                layout.add(widget, page, area)
+            }
+        }
+    }
+
+    /** Sets up a widget that has a place on home but is not connected to its app yet. */
+    private fun setUpWidget(id: Long, widget: WidgetItem) {
+        val info = widgets.find(widget.provider) ?: return
+        widgets.setUp(info) { ready -> launcherApp.updateLayout { it.replace(id, ready) } }
+    }
+
+    private fun startResize(placed: PlacedItem) {
+        val grid = home.gridOf(placed.page) ?: return
+        val origin = home.boundsOf(home.pager)
+        resizeFrame = ResizeFrame(
+            this,
+            placed.area,
+            unitWidth = cellWidth / UNITS_PER_CELL,
+            unitHeight = cellHeight / UNITS_PER_CELL,
+            boundsOf = { area -> RectF(grid.boundsOf(area)).apply { offset(origin.left.toFloat(), origin.top.toFloat()) } },
+            isAllowed = { launcherApp.layout.value?.isFree(placed.page, it, home.grids, placed.id) == true },
+            onResize = { area -> launcherApp.updateLayout { it.place(placed.id, placed.page, area) } },
+            onDone = ::endResize,
+        ).also(content::addView)
+    }
+
+    private fun endResize() {
+        resizeFrame?.let(content::removeView)
+        resizeFrame = null
+    }
+
     private fun startDrag(source: DragSource, image: Bitmap, origin: View?) =
         content.startSession(HomeDrag(content, home, source, image, origin, dragActions))
 
@@ -268,12 +378,8 @@ class LauncherActivity : ComponentActivity() {
             is DragSource.NewApp -> apps[source.appId]
             is DragSource.InFolder -> apps[source.appId]
         }
-        menuAnchor.x = content.touchX
-        menuAnchor.y = content.touchY
-        menuAnchor.bringToFront()
-        PopupMenu(this, menuAnchor).run {
-            fun item(title: Int, action: () -> Unit) =
-                menu.add(title).setOnMenuItemClickListener { action(); true }
+        showPopup {
+            if (placed?.item is WidgetItem) item(R.string.resize) { startResize(placed) }
             if (placed?.item is FolderItem) {
                 item(R.string.edit_folder) {
                     openFolder(placed.id)
@@ -302,8 +408,25 @@ class LauncherActivity : ComponentActivity() {
                     }
                 }
             }
-            show()
         }
+    }
+
+    private class MenuBuilder(private val menu: Menu) {
+        fun item(title: Int, action: () -> Unit) {
+            menu.add(title).setOnMenuItemClickListener {
+                action()
+                true
+            }
+        }
+    }
+
+    /** Shows a menu where the finger last touched the screen. */
+    private fun showPopup(build: MenuBuilder.() -> Unit) {
+        menuAnchor.x = content.touchX
+        menuAnchor.y = content.touchY
+        val popup = PopupMenu(this, menuAnchor)
+        MenuBuilder(popup.menu).build()
+        popup.show()
     }
 
     private fun openSearch() {

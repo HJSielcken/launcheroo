@@ -18,4 +18,10 @@
     <string name="uninstall">Uninstall</string>
     <string name="done">Done</string>
     <string name="cancel">Cancel</string>
+    <string name="resize">Resize</string>
+    <string name="widgets">Widgets</string>
+    <string name="wallpaper">Wallpaper</string>
+    <string name="widget_size">%1$d × %2$d</string>
+    <string name="widget_set_up">Tap to set up\n%1$s</string>
+    <string name="no_room">There is no room for this on any page</string>
 </resources>
