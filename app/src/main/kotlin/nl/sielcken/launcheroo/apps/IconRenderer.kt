@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import androidx.core.graphics.createBitmap
 import kotlin.math.roundToInt
 
 /** Draws app icons once, at the exact size they are shown. */
@@ -28,7 +29,7 @@ class IconRenderer(
     }
 
     private fun draw(icon: Drawable): Bitmap {
-        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(sizePx, sizePx)
         // Adaptive icons fill their whole shape, so they are inset to look as large as other icons.
         val drawn = if (icon is AdaptiveIconDrawable) (sizePx * ADAPTIVE_SCALE).roundToInt() else sizePx
         val inset = (sizePx - drawn) / 2

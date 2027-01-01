@@ -4,6 +4,8 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+fun isSet(variable: String) = !System.getenv(variable).isNullOrEmpty()
+
 android {
     namespace = "nl.sielcken.launcheroo"
     compileSdk {
@@ -19,8 +21,21 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        // Without these variables, debug builds use Android's own debug key and release builds stay unsigned.
+        fun signWith(name: String, config: com.android.build.api.dsl.ApkSigningConfig) {
+            config.storeFile = file(System.getenv("${name}_KEYSTORE"))
+            config.storePassword = System.getenv("${name}_KEYSTORE_PASSWORD")
+            config.keyAlias = "launcheroo"
+            config.keyPassword = config.storePassword
+        }
+        if (isSet("DEBUG_KEYSTORE")) signWith("DEBUG", getByName("debug"))
+        if (isSet("RELEASE_KEYSTORE")) signWith("RELEASE", create("release"))
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             // R8 removes unused code and resources, and makes the rest smaller and faster.
             optimization {
                 enable = true

@@ -13,6 +13,7 @@ import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.util.Log
 import android.util.Xml
+import androidx.core.graphics.createBitmap
 import org.xmlpull.v1.XmlPullParser
 import java.io.IOException
 
@@ -54,7 +55,7 @@ class IconPack private constructor(private val resources: Resources, private val
     fun restyle(component: String, icon: Bitmap, densityDpi: Int): Bitmap {
         val size = icon.width
         val whole = Rect(0, 0, size, size)
-        val result = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val result = createBitmap(size, size)
         val canvas = Canvas(result)
         val inset = (size * (1 - scale) / 2).toInt()
         canvas.drawBitmap(

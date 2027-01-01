@@ -24,6 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -170,7 +171,7 @@ private fun Toggle(title: Int, checked: Boolean, onChange: (Boolean) -> Unit) = 
 @Composable
 private fun IconSizeRow(percent: Int, onChange: (Int) -> Unit) {
     // Icons are only drawn again when the finger lets go.
-    var dragged by remember(percent) { mutableStateOf(percent) }
+    var dragged by remember(percent) { mutableIntStateOf(percent) }
     SettingRow(stringResource(R.string.icon_size), value = "$dragged%") {
         Slider(
             value = dragged.toFloat(),

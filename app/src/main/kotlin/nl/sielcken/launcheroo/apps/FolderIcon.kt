@@ -5,11 +5,12 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import androidx.core.graphics.createBitmap
 import kotlin.math.min
 
 /** Draws a folder as up to four small icons on a dark rounded shape with a thin outline. */
 fun renderFolderIcon(sizePx: Int, apps: List<Bitmap>): Bitmap {
-    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val bitmap = createBitmap(sizePx, sizePx)
     val canvas = Canvas(bitmap)
     val shapeSize = sizePx * IconRenderer.ADAPTIVE_SCALE
     val inset = (sizePx - shapeSize) / 2
