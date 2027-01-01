@@ -8,9 +8,11 @@ class PageSnapTest {
         pageAfterSwipe(scrollX, 1000, startPage, velocityX, flingVelocity = 400f, pageCount = 3)
 
     @Test
-    fun `a slow swipe settles on the nearest page`() {
+    fun `a slow swipe turns the page just before halfway, in both directions`() {
         assertEquals(0, settle(scrollX = 400, startPage = 0))
-        assertEquals(1, settle(scrollX = 600, startPage = 0))
+        assertEquals(1, settle(scrollX = 440, startPage = 0))
+        assertEquals(1, settle(scrollX = 600, startPage = 1))
+        assertEquals(0, settle(scrollX = 560, startPage = 1))
     }
 
     @Test

@@ -62,7 +62,7 @@ class HomeView(
         object : VerticalSwipes.Listener {
             override fun onSwipeStart(downX: Float, downY: Float, up: Boolean): Boolean {
                 val item = itemAt(downX, downY)
-                return listener.onSwipeStart(item?.look?.placed, item?.view, up, onDock = downY >= dock.top)
+                return listener.onSwipeStart(item?.look?.placed, item?.view, up, onDock = downY >= dock.top - dp(DOCK_SWIPE_MARGIN_DP))
             }
 
             override fun isTakenAt(x: Float, y: Float): Boolean {
@@ -212,6 +212,8 @@ class HomeView(
     private companion object {
         const val BASE_ICON_DP = 48f
         const val DOCK_PADDING_DP = 7f
+        /** Swipes that start just above the dock still count as on the dock. */
+        const val DOCK_SWIPE_MARGIN_DP = 20f
         const val LABEL_SP = 13f
     }
 }

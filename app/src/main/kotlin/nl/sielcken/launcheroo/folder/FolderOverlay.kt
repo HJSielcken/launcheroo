@@ -3,7 +3,7 @@ package nl.sielcken.launcheroo.folder
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Rect
-import android.view.animation.DecelerateInterpolator
+import android.view.animation.Interpolator
 import android.widget.FrameLayout
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -52,6 +52,7 @@ import nl.sielcken.launcheroo.home.FolderItem
 import nl.sielcken.launcheroo.ui.AppCell
 import nl.sielcken.launcheroo.ui.LaunchFromView
 import nl.sielcken.launcheroo.ui.PanelColor
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /** An open folder: a small window that grows out of its icon. */
@@ -110,7 +111,7 @@ class FolderOverlay(
         compose.alpha = 0f
         visibility = VISIBLE
         compose.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(OPEN_MS)
-            .setInterpolator(DecelerateInterpolator(1.5f)).withEndAction(null)
+            .setInterpolator(GROW).withEndAction(null)
     }
 
     fun close(animate: Boolean = true) {
@@ -119,7 +120,7 @@ class FolderOverlay(
         editing = false
         compose.animate().cancel()
         if (animate) {
-            compose.animate().scaleX(0.3f).scaleY(0.3f).alpha(0f).setDuration(CLOSE_MS)
+            compose.animate().scaleX(0.3f).scaleY(0.3f).alpha(0f).setDuration(CLOSE_MS).setInterpolator(GROW)
                 .withEndAction { visibility = INVISIBLE }
         } else {
             visibility = INVISIBLE
@@ -219,7 +220,8 @@ class FolderOverlay(
         const val PADDING = 6
         const val TITLE_HEIGHT = 40
         const val MARGIN = 8
-        const val OPEN_MS = 200L
-        const val CLOSE_MS = 120L
+        const val OPEN_MS = 250L
+        const val CLOSE_MS = 250L
+        val GROW = Interpolator { t -> 1 - (1 - t).pow(5) }
     }
 }

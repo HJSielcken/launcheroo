@@ -102,7 +102,7 @@ class LauncherActivity : ComponentActivity() {
         DrawerSheet(
             this, launcherApp.apps.apps, launcherApp.history, icons, launcherApp.settings,
             launcherApp.layout,
-            ::launchApp, ::pickUpApp, ::openDrawerFolder, ::openSearch,
+            ::fadeHome, ::launchApp, ::pickUpApp, ::openDrawerFolder, ::openSearch,
         ).also(content::addView)
     }
     private val search by lazy {
@@ -476,6 +476,12 @@ class LauncherActivity : ComponentActivity() {
         icon.offset(inHome.left, inHome.top)
         folder.bringToFront()
         folder.open(id, item, item.appIds.mapNotNull { apps[it] }, icon, home.boundsOf(home.pager))
+    }
+
+    /** Home moves up a little and disappears while the drawer comes up. */
+    private fun fadeHome(progress: Float) {
+        home.alpha = (1 - progress * 3).coerceAtLeast(0f)
+        home.translationY = -progress * home.height * 0.1f
     }
 
     private fun openDrawerFolder(id: Long, icon: Rect) {

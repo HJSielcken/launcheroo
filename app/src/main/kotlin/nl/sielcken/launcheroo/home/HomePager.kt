@@ -8,15 +8,15 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.view.animation.DecelerateInterpolator
 import android.widget.OverScroller
 import kotlin.math.abs
+import kotlin.math.pow
 
 /** Full-width pages side by side. The page follows the finger and settles on the nearest one. */
 @SuppressLint("ViewConstructor")
 class HomePager(context: Context, private val onScrolled: (Float) -> Unit) : ViewGroup(context) {
 
-    private val scroller = OverScroller(context, DecelerateInterpolator(1.5f))
+    private val scroller = OverScroller(context, { t -> 1 - (1 - t).pow(5) })
     private val touchSlop = ViewConfiguration.get(context).scaledPagingTouchSlop
     private val flingVelocity = FLING_DP_PER_SECOND * resources.displayMetrics.density
     private var velocityTracker: VelocityTracker? = null
@@ -151,7 +151,7 @@ class HomePager(context: Context, private val onScrolled: (Float) -> Unit) : Vie
     }
 
     private companion object {
-        const val SETTLE_MS = 250
-        const val FLING_DP_PER_SECOND = 400f
+        const val SETTLE_MS = 560
+        const val FLING_DP_PER_SECOND = 550f
     }
 }

@@ -5,8 +5,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Rect
 import android.view.HapticFeedbackConstants
-import android.view.ViewConfiguration
-import android.view.animation.DecelerateInterpolator
+import android.view.animation.Interpolator
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.geometry.Offset
@@ -22,6 +22,7 @@ import nl.sielcken.launcheroo.home.HomeLayout
 import nl.sielcken.launcheroo.settings.Settings
 import nl.sielcken.launcheroo.ui.LaunchFromView
 import kotlin.math.abs
+import kotlin.math.pow
 
 /** The app drawer: a full-screen sheet that follows the finger while it opens and closes. */
 @SuppressLint("ViewConstructor")
@@ -32,13 +33,15 @@ class DrawerSheet(
     icons: IconStore,
     settings: StateFlow<Settings>,
     layout: StateFlow<HomeLayout?>,
+    /** How far the drawer is open, from 0 to 1. */
+    private val onProgress: (Float) -> Unit,
     onLaunch: LaunchFromView,
     onLongPress: (App) -> Unit,
     onOpenFolder: (Long, Rect) -> Unit,
     onSearch: () -> Unit,
 ) : FrameLayout(context) {
 
-    private val flingVelocity = ViewConfiguration.get(context).scaledMinimumFlingVelocity * 4
+    private val flingVelocity = FLING_DP_PER_SECOND * resources.displayMetrics.density
     private var animator: ValueAnimator? = null
 
     var isOpen = false
@@ -67,23 +70,31 @@ class DrawerSheet(
     fun startDrag() {
         animator?.cancel()
         if (visibility != VISIBLE) {
-            translationY = height.toFloat()
+            moveTo(height.toFloat())
             visibility = VISIBLE
         }
     }
 
     fun dragBy(dy: Float) {
         animator?.cancel()
-        translationY = (translationY + dy).coerceIn(0f, height.toFloat())
+        moveTo((translationY + dy).coerceIn(0f, height.toFloat()))
+    }
+
+    /** The drawer fades in while it starts to come up. */
+    private fun moveTo(y: Float) {
+        translationY = y
+        val progress = if (height > 0) 1 - y / height else 0f
+        alpha = (progress * 2.5f).coerceAtMost(1f)
+        onProgress(progress)
     }
 
     fun endDrag(velocityY: Float) = settle(
         open = when {
             velocityY < -flingVelocity -> true
             velocityY > flingVelocity -> false
-            // Without a fling, moving a quarter of the way is enough to change state.
+            // Pulling the open drawer down needs less than opening it, which needs half the screen.
             isOpen -> translationY < height * 0.25f
-            else -> translationY < height * 0.75f
+            else -> translationY < height * 0.5f
         },
         velocityY = velocityY,
     )
@@ -99,13 +110,14 @@ class DrawerSheet(
             return
         }
         val distance = abs(target - translationY)
-        val byVelocity = if (abs(velocityY) > flingVelocity) (distance / abs(velocityY) * 2000).toLong() else SETTLE_MS
+        // A cubic curve starts at three times its average speed, so the drawer leaves the finger at the same speed.
+        val matchingFinger = if (abs(velocityY) > flingVelocity) (3000 * distance / abs(velocityY)).toLong() else OPEN_MS
         animator = ValueAnimator.ofFloat(translationY, target).apply {
-            duration = byVelocity.coerceIn(80, SETTLE_MS)
-            interpolator = DecelerateInterpolator(1.5f)
+            duration = if (velocityY == 0f && !open) CLOSE_MS else matchingFinger.coerceIn(OPEN_MS, SLOWEST_MS)
+            interpolator = if (velocityY == 0f && !open) CLOSE_CURVE else EASE_OUT
             addUpdateListener {
                 val value = it.animatedValue as Float
-                translationY = value
+                moveTo(value)
                 if (value == target) finish(target)
             }
             start()
@@ -113,7 +125,7 @@ class DrawerSheet(
     }
 
     private fun finish(target: Float) {
-        translationY = target
+        moveTo(target)
         if (!isOpen) visibility = INVISIBLE
     }
 
@@ -140,6 +152,12 @@ class DrawerSheet(
     }
 
     private companion object {
-        const val SETTLE_MS = 250L
+        // Measured in Nova Launcher.
+        const val FLING_DP_PER_SECOND = 1150f
+        const val OPEN_MS = 300L
+        const val SLOWEST_MS = 500L
+        const val CLOSE_MS = 320L
+        val EASE_OUT = Interpolator { t -> 1 - (1 - t).pow(3) }
+        val CLOSE_CURVE = PathInterpolator(0.4f, 0f, 0.2f, 1f)
     }
 }
