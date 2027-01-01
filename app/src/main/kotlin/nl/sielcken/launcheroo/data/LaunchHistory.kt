@@ -19,7 +19,7 @@ data class LaunchHistory(val records: Map<String, LaunchRecord> = emptyMap()) {
         return record.score * 0.5.pow(age.toDouble() / HALF_LIFE_MS)
     }
 
-    private companion object {
-        const val HALF_LIFE_MS = 7 * 24 * 60 * 60 * 1000L
+    companion object {
+        private const val HALF_LIFE_MS = 7 * 24 * 60 * 60 * 1000L
     }
 }
