@@ -89,6 +89,7 @@ class LauncherActivity : ComponentActivity() {
     private val widgets: Widgets by lazy { Widgets(this, widgetPermission::launch) }
     private val novaFile = registerForActivityResult(OpenDocument()) { uri -> if (uri != null) importNovaFrom(uri) }
     private var resizeFrame: View? = null
+    private var openMenu: PopupMenu? = null
     private lateinit var content: DragLayer
     private lateinit var home: HomeView
     private lateinit var icons: IconStore
@@ -250,6 +251,7 @@ class LauncherActivity : ComponentActivity() {
 
     /** Closes the topmost panel. Returns false if nothing was open. */
     private fun closeOverlays(): Boolean = when {
+        openMenu != null -> true.also { openMenu?.dismiss() }
         resizeFrame != null -> true.also { endResize() }
         settingsOverlay.isOpen -> true.also { settingsOverlay.close() }
         widgetPicker.isOpen -> true.also { widgetPicker.close() }
@@ -576,6 +578,8 @@ class LauncherActivity : ComponentActivity() {
         menuAnchor.y = content.touchY
         val popup = PopupMenu(this, menuAnchor)
         MenuBuilder(popup.menu).build()
+        popup.setOnDismissListener { openMenu = null }
+        openMenu = popup
         popup.show()
     }
 
