@@ -25,7 +25,8 @@ class VerticalSwipes(context: Context, private val listener: Listener) {
     private var downX = 0f
     private var downY = 0f
     private var lastY = 0f
-    private var swiping = false
+    var isSwiping = false
+        private set
     private var following = false
     private var taken = false
 
@@ -35,7 +36,7 @@ class VerticalSwipes(context: Context, private val listener: Listener) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
                 downY = event.y
-                swiping = false
+                isSwiping = false
                 following = false
                 taken = listener.isTakenAt(downX, downY)
                 velocityTracker?.recycle()
@@ -46,8 +47,8 @@ class VerticalSwipes(context: Context, private val listener: Listener) {
             MotionEvent.ACTION_MOVE -> {
                 velocityTracker?.addMovement(event)
                 val dy = event.y - downY
-                if (!taken && !swiping && abs(dy) > swipeSlop && abs(dy) > abs(event.x - downX)) {
-                    swiping = true
+                if (!taken && !isSwiping && abs(dy) > swipeSlop && abs(dy) > abs(event.x - downX)) {
+                    isSwiping = true
                     lastY = event.y
                     following = listener.onSwipeStart(downX, downY, up = dy < 0)
                 } else if (following) {
@@ -66,6 +67,6 @@ class VerticalSwipes(context: Context, private val listener: Listener) {
                 velocityTracker = null
             }
         }
-        return swiping
+        return isSwiping
     }
 }

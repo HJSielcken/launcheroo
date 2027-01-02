@@ -79,6 +79,7 @@ import nl.sielcken.launcheroo.home.starterLayout
 import nl.sielcken.launcheroo.nova.NovaImport
 import nl.sielcken.launcheroo.nova.importNova
 import nl.sielcken.launcheroo.nova.readNovaBackup
+import nl.sielcken.launcheroo.overview.Overview
 import nl.sielcken.launcheroo.search.SearchOverlay
 import nl.sielcken.launcheroo.settings.Settings
 import nl.sielcken.launcheroo.settings.SettingsImport
@@ -89,7 +90,6 @@ import nl.sielcken.launcheroo.settings.SwipeAction
 import nl.sielcken.launcheroo.ui.UndoBar
 import nl.sielcken.launcheroo.widget.Edge
 import nl.sielcken.launcheroo.widget.ResizeFrame
-import nl.sielcken.launcheroo.widget.WidgetPicker
 import nl.sielcken.launcheroo.widget.Widgets
 import java.util.concurrent.ConcurrentHashMap
 
@@ -149,9 +149,12 @@ class LauncherActivity : ComponentActivity() {
         }
     }
 
-    private val widgetPicker by lazy {
-        WidgetPicker(this, { widgets.cellsOf(it, home.grids, cellWidth, cellHeight) }, ::addWidget)
-            .also(content::addView)
+    private val overview: Overview by lazy {
+        Overview(
+            this, home, { widgets.cellsOf(it, home.grids, cellWidth, cellHeight) },
+            onProgress = { updateBars(overWallpaper = it < 0.5f) },
+            ::addWidget, ::openWallpapers, ::openSettings,
+        ).also(content::addView)
     }
     private val settingsOverlay: SettingsOverlay by lazy {
         val pages = SettingsPages(
@@ -246,6 +249,7 @@ class LauncherActivity : ComponentActivity() {
         search
         folder
         settingsOverlay
+        overview
         if (!watchesWallpaper) {
             watchesWallpaper = true
             val wallpaper = WallpaperManager.getInstance(this)
@@ -308,6 +312,7 @@ class LauncherActivity : ComponentActivity() {
         widgets.stop()
         search.close(animate = false)
         folder.close(animate = false)
+        overview.close(animate = false)
         settingsOverlay.close()
         editor.close()
     }
@@ -326,7 +331,7 @@ class LauncherActivity : ComponentActivity() {
         editor.isOpen -> true.also { editor.close() }
         resizeFrame != null -> true.also { endResize() }
         settingsOverlay.isOpen -> true.also { settingsOverlay.back() }
-        widgetPicker.isOpen -> true.also { widgetPicker.close() }
+        overview.isOpen -> true.also { overview.back() }
         folder.isOpen -> true.also { folder.close() }
         search.isOpen -> true.also { search.close() }
         drawer.isOpen -> true.also { drawer.close() }
@@ -366,6 +371,7 @@ class LauncherActivity : ComponentActivity() {
             widgets.createView(this@LauncherActivity, widget) { setUpWidget(item.id, widget) }
 
         override fun onSwipeStart(item: PlacedItem?, view: View?, up: Boolean, onDock: Boolean): Boolean {
+            if (overview.isOpen) return true // The sheet follows the finger.
             if (up && (item?.item as? FolderItem)?.swipeOpens == true) {
                 openFolder(item.id)
                 return false
@@ -375,8 +381,18 @@ class LauncherActivity : ComponentActivity() {
             return perform(swipe)
         }
 
-        override fun onSwipeMove(dy: Float) = drawer.dragBy(dy)
-        override fun onSwipeEnd(velocityY: Float) = drawer.endDrag(velocityY)
+        override fun onSwipeMove(dy: Float) = if (overview.isOpen) overview.dragBy(dy) else drawer.dragBy(dy)
+        override fun onSwipeEnd(velocityY: Float) =
+            if (overview.isOpen) overview.endDrag(velocityY) else drawer.endDrag(velocityY)
+
+        override fun onPinch(scale: Float) {
+            if (!overview.isOpen) overview.bringToFront()
+            overview.pinch(scale)
+        }
+
+        override fun onPinchEnd() = overview.endPinch()
+        override fun onOverviewTap() = overview.close()
+        override fun onAddPage() = addPage()
     }
 
     /** Returns true when the drawer now follows the finger. */
@@ -431,13 +447,17 @@ class LauncherActivity : ComponentActivity() {
         item(R.string.widgets, ::openWidgetPicker)
         item(R.string.add_page, ::addPage)
         item(R.string.settings, ::openSettings)
-        item(R.string.wallpaper) { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
+        item(R.string.wallpaper, ::openWallpapers)
     }
 
-    private fun openWidgetPicker() {
-        widgetPicker.bringToFront()
-        widgetPicker.open()
+    private fun openWidgetPicker() = openOverview(withWidgets = true)
+
+    private fun openOverview(withWidgets: Boolean = false) {
+        overview.bringToFront()
+        overview.open(up = withWidgets)
     }
+
+    private fun openWallpapers() = startActivity(Intent(Intent.ACTION_SET_WALLPAPER))
 
     private fun addToHome(appId: String) {
         val startPage = home.pager.currentPage.coerceAtLeast(0)
@@ -462,7 +482,7 @@ class LauncherActivity : ComponentActivity() {
     private var pageToReveal: Int? = null
 
     private fun addWidget(info: AppWidgetProviderInfo) {
-        widgetPicker.close()
+        overview.close()
         val (columns, rows) = widgets.cellsOf(info, home.grids, cellWidth, cellHeight)
         val width = columns * UNITS_PER_CELL
         val height = rows * UNITS_PER_CELL
@@ -608,7 +628,7 @@ class LauncherActivity : ComponentActivity() {
 
     private fun useWallpaperColors(colors: WallpaperColors?) {
         wallpaperIsLight = (colors?.colorHints ?: 0) and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0
-        updateBars(overWallpaper = !drawer.isOpen)
+        updateBars(overWallpaper = !drawer.isOpen && !overview.isOpen)
     }
 
     /** Dark status icons on a light wallpaper, light ones everywhere else. */
@@ -828,6 +848,7 @@ class LauncherActivity : ComponentActivity() {
 
     private fun openSettings() {
         drawer.close(animate = false)
+        overview.close(animate = false)
         settingsOverlay.bringToFront()
         settingsOverlay.open()
     }
