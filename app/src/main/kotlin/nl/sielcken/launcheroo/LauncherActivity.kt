@@ -79,6 +79,7 @@ import nl.sielcken.launcheroo.home.starterLayout
 import nl.sielcken.launcheroo.nova.NovaImport
 import nl.sielcken.launcheroo.nova.importNova
 import nl.sielcken.launcheroo.nova.readNovaBackup
+import nl.sielcken.launcheroo.overview.Overview
 import nl.sielcken.launcheroo.search.SearchOverlay
 import nl.sielcken.launcheroo.settings.Settings
 import nl.sielcken.launcheroo.settings.SettingsImport
@@ -89,7 +90,6 @@ import nl.sielcken.launcheroo.settings.SwipeAction
 import nl.sielcken.launcheroo.ui.UndoBar
 import nl.sielcken.launcheroo.widget.Edge
 import nl.sielcken.launcheroo.widget.ResizeFrame
-import nl.sielcken.launcheroo.widget.WidgetPicker
 import nl.sielcken.launcheroo.widget.Widgets
 import java.util.concurrent.ConcurrentHashMap
 
@@ -149,9 +149,12 @@ class LauncherActivity : ComponentActivity() {
         }
     }
 
-    private val widgetPicker by lazy {
-        WidgetPicker(this, { widgets.cellsOf(it, home.grids, cellWidth, cellHeight) }, ::addWidget)
-            .also(content::addView)
+    private val overview: Overview by lazy {
+        Overview(
+            this, home, { widgets.cellsOf(it, home.grids, cellWidth, cellHeight) },
+            onProgress = { updateBars(overWallpaper = it < 0.5f) },
+            ::addWidget, ::openWallpapers, ::openSettings,
+        ).also(content::addView)
     }
     private val settingsOverlay: SettingsOverlay by lazy {
         val pages = SettingsPages(
@@ -233,6 +236,10 @@ class LauncherActivity : ComponentActivity() {
             feedShown = true
         }
         home.show(layout.pages, looks)
+        pageToReveal?.takeIf { it < layout.pages }?.let {
+            pageToReveal = null
+            home.pager.goToPage(it)
+        }
         // An undo brings these back.
         val before = launcherApp.beforeImport.value.layout?.items.orEmpty() + listOfNotNull(removed)
         widgets.deleteUnused((layout.items + before).mapNotNullTo(HashSet()) { (it.item as? WidgetItem)?.widgetId })
@@ -242,6 +249,7 @@ class LauncherActivity : ComponentActivity() {
         search
         folder
         settingsOverlay
+        overview
         if (!watchesWallpaper) {
             watchesWallpaper = true
             val wallpaper = WallpaperManager.getInstance(this)
@@ -304,6 +312,7 @@ class LauncherActivity : ComponentActivity() {
         widgets.stop()
         search.close(animate = false)
         folder.close(animate = false)
+        overview.close(animate = false)
         settingsOverlay.close()
         editor.close()
     }
@@ -322,7 +331,7 @@ class LauncherActivity : ComponentActivity() {
         editor.isOpen -> true.also { editor.close() }
         resizeFrame != null -> true.also { endResize() }
         settingsOverlay.isOpen -> true.also { settingsOverlay.back() }
-        widgetPicker.isOpen -> true.also { widgetPicker.close() }
+        overview.isOpen -> true.also { overview.back() }
         folder.isOpen -> true.also { folder.close() }
         search.isOpen -> true.also { search.close() }
         drawer.isOpen -> true.also { drawer.close() }
@@ -362,6 +371,7 @@ class LauncherActivity : ComponentActivity() {
             widgets.createView(this@LauncherActivity, widget) { setUpWidget(item.id, widget) }
 
         override fun onSwipeStart(item: PlacedItem?, view: View?, up: Boolean, onDock: Boolean): Boolean {
+            if (overview.isOpen) return true // The sheet follows the finger.
             if (up && (item?.item as? FolderItem)?.swipeOpens == true) {
                 openFolder(item.id)
                 return false
@@ -371,8 +381,18 @@ class LauncherActivity : ComponentActivity() {
             return perform(swipe)
         }
 
-        override fun onSwipeMove(dy: Float) = drawer.dragBy(dy)
-        override fun onSwipeEnd(velocityY: Float) = drawer.endDrag(velocityY)
+        override fun onSwipeMove(dy: Float) = if (overview.isOpen) overview.dragBy(dy) else drawer.dragBy(dy)
+        override fun onSwipeEnd(velocityY: Float) =
+            if (overview.isOpen) overview.endDrag(velocityY) else drawer.endDrag(velocityY)
+
+        override fun onPinch(scale: Float) {
+            if (!overview.isOpen) overview.bringToFront()
+            overview.pinch(scale)
+        }
+
+        override fun onPinchEnd() = overview.endPinch()
+        override fun onOverviewTap() = overview.close()
+        override fun onAddPage() = addPage()
     }
 
     /** Returns true when the drawer now follows the finger. */
@@ -406,9 +426,11 @@ class LauncherActivity : ComponentActivity() {
 
         override fun onMenu(source: DragSource) = showMenu(source)
 
-        override fun onPageNeeded() = launcherApp.updateLayout { current ->
-            val lastIsUsed = current.items.any { it.page == current.pages - 1 }
-            if (lastIsUsed) current.copy(pages = current.pages + 1) else current
+        override fun onPageNeeded(): Boolean {
+            fun HomeLayout.lastIsUsed() = items.any { it.page == pages - 1 }
+            launcherApp.updateLayout { if (it.lastIsUsed()) it.copy(pages = it.pages + 1) else it }
+            // The new page can be saved already, but not on screen yet.
+            return layout.lastIsUsed() || layout.pages > home.pager.pageCount
         }
     }
 
@@ -420,34 +442,52 @@ class LauncherActivity : ComponentActivity() {
         return Bitmap.createBitmap(picture)
     }
 
-    private fun showHomeMenu() = showPopup(aroundFinger()) {
+    private fun showHomeMenu() = showPopup(aroundFinger()) { homeMenu() }
+
+    private fun MenuBuilder.homeMenu() {
         item(R.string.action_drawer) { drawer.open() }
         item(R.string.widgets, ::openWidgetPicker)
+        item(R.string.add_page, ::addPage)
         item(R.string.settings, ::openSettings)
-        item(R.string.wallpaper) { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
+        item(R.string.wallpaper, ::openWallpapers)
     }
 
-    private fun openWidgetPicker() {
-        widgetPicker.bringToFront()
-        widgetPicker.open()
+    private fun openWidgetPicker() = openOverview(withWidgets = true)
+
+    private fun openOverview(withWidgets: Boolean = false) {
+        overview.bringToFront()
+        overview.open(up = withWidgets)
+    }
+
+    private fun openWallpapers() {
+        overview.close()
+        startActivity(Intent(Intent.ACTION_SET_WALLPAPER))
     }
 
     private fun addToHome(appId: String) {
         val startPage = home.pager.currentPage.coerceAtLeast(0)
-        val place = launcherApp.layout.value?.firstFree(UNITS_PER_CELL, UNITS_PER_CELL, startPage, home.grids)
-        if (place == null) {
-            Toast.makeText(this, R.string.no_room, Toast.LENGTH_LONG).show()
-            return
-        }
         folder.close()
         search.close()
         drawer.close()
-        home.pager.goToPage(place.first)
-        launcherApp.updateLayout { it.add(AppItem(appId), place.first, place.second) }
+        addAndReveal { it.addWhereFree(AppItem(appId), UNITS_PER_CELL, UNITS_PER_CELL, startPage, home.grids) }
     }
 
+    private fun addPage() = launcherApp.updateLayout { layout ->
+        pageToReveal = layout.pages
+        layout.copy(pages = layout.pages + 1)
+    }
+
+    /** Adds one item to home and goes to the page where it landed. */
+    private fun addAndReveal(add: (HomeLayout) -> HomeLayout) = launcherApp.updateLayout { layout ->
+        add(layout).also { if (it != layout) pageToReveal = it.items.last().page }
+    }
+
+    /** Waits until the page exists. Written while the layout is saved, on another thread. */
+    @Volatile
+    private var pageToReveal: Int? = null
+
     private fun addWidget(info: AppWidgetProviderInfo) {
-        widgetPicker.close()
+        overview.close()
         val (columns, rows) = widgets.cellsOf(info, home.grids, cellWidth, cellHeight)
         val width = columns * UNITS_PER_CELL
         val height = rows * UNITS_PER_CELL
@@ -458,21 +498,15 @@ class LauncherActivity : ComponentActivity() {
             }
         }
         val startPage = home.pager.currentPage
-        if (launcherApp.layout.value?.firstFree(width, height, startPage, home.grids) == null) {
-            Toast.makeText(this, R.string.no_room, Toast.LENGTH_LONG).show()
-            return
-        }
         widgets.setUp(info) { widget ->
-            launcherApp.updateLayout { layout ->
-                val (page, area) = layout.firstFree(width, height, startPage, home.grids) ?: return@updateLayout layout
-                layout.add(widget, page, area)
-            }
+            addAndReveal { it.addWhereFree(widget, width, height, startPage, home.grids) }
         }
     }
 
     /** Sets up a widget that has a place on home but is not connected to its app yet. */
     private fun setUpWidget(id: Long, widget: WidgetItem) {
-        val info = widgets.find(widget.provider) ?: return
+        val info = widgets.find(widget.provider)
+            ?: return Toast.makeText(this, R.string.not_installed, Toast.LENGTH_SHORT).show()
         widgets.setUp(info) { ready -> launcherApp.updateLayout { it.replace(id, ready) } }
     }
 
@@ -600,7 +634,7 @@ class LauncherActivity : ComponentActivity() {
 
     private fun useWallpaperColors(colors: WallpaperColors?) {
         wallpaperIsLight = (colors?.colorHints ?: 0) and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0
-        updateBars(overWallpaper = !drawer.isOpen)
+        updateBars(overWallpaper = !drawer.isOpen && !overview.isOpen)
     }
 
     /** Dark status icons on a light wallpaper, light ones everywhere else. */
@@ -638,8 +672,8 @@ class LauncherActivity : ComponentActivity() {
             is DragSource.NewApp -> apps[source.appId]
             is DragSource.InFolder -> apps[source.appId]
         }
-        // A widget in the feed can be partly off screen.
-        val onHome = placed?.takeIf { it.page != FEED }?.let { home.viewOf(it.id) }?.let(home::boundsOf)
+        // A widget can fill the whole page, or be partly off screen in the feed.
+        val onHome = placed?.takeIf { it.item !is WidgetItem }?.let { home.viewOf(it.id) }?.let(home::boundsOf)
         showPopup(onHome ?: aroundFinger()) {
             if (app != null) shortcuts(app)
             if (placed?.item is WidgetItem) item(R.string.resize) { startResize(placed) }
@@ -684,6 +718,11 @@ class LauncherActivity : ComponentActivity() {
                         )
                     }
                 }
+            }
+            // A full page has no empty spot to press for this menu.
+            if (placed != null) {
+                startGroup()
+                submenu(R.string.home_menu) { homeMenu() }
             }
         }
     }
@@ -815,6 +854,7 @@ class LauncherActivity : ComponentActivity() {
 
     private fun openSettings() {
         drawer.close(animate = false)
+        overview.close(animate = false)
         settingsOverlay.bringToFront()
         settingsOverlay.open()
     }

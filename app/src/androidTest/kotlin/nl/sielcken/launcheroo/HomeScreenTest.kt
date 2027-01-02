@@ -1,5 +1,7 @@
 package nl.sielcken.launcheroo
 
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.graphics.Rect
 import android.view.View
@@ -10,10 +12,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import nl.sielcken.launcheroo.home.CellArea
 import nl.sielcken.launcheroo.home.FeedView
 import nl.sielcken.launcheroo.home.HomePager
 import nl.sielcken.launcheroo.home.HomeView
 import nl.sielcken.launcheroo.home.WidgetItem
+import nl.sielcken.launcheroo.widget.WidgetView
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -59,7 +63,8 @@ class HomeScreenTest {
     @Test
     fun homeIconsUseASevenByFourGridWithoutPadding() {
         assertEquals(3, pager.pageCount)
-        val icon = firstPage.getChildAt(0)
+        // Other tests can change the order of the icons.
+        val icon = (0 until firstPage.childCount).map(firstPage::getChildAt).minBy { it.left }
         assertEquals(0, icon.left)
         assertEquals(firstPage.width / 4f, icon.width.toFloat(), 1f)
         assertEquals(firstPage.height / 7f, icon.height.toFloat(), 1f)
@@ -194,6 +199,98 @@ class HomeScreenTest {
         waitUntil("the new name shows") { names().contains("Renamed") }
         edit { device.wait(Until.findObject(By.text("Reset")), 5_000).click() }
         waitUntil("the old name is back") { "Renamed" !in names() && original in names() }
+    }
+
+    @Test
+    fun settingsAndNewPagesAreReachableFromAPageFilledByAWidget() = withFullPages(pages = 1) {
+        val middle = Rect().also { pager.getBoundsOnScreenCompat(it) }
+        openHomeMenu(middle)
+        device.wait(Until.findObject(By.text("Add page")), 5_000).click()
+        waitUntil("the new page is showing") { pager.pageCount == 2 && pager.currentPage == 1 }
+        device.pressBack()
+        waitUntil("page 1 is showing") { pager.currentPage == 0 && pager.scrollX == 0 }
+        openHomeMenu(middle)
+        device.wait(Until.findObject(By.text("Settings")), 5_000).click()
+        assertNotNull(device.wait(Until.findObject(By.res("settings_search")), 5_000), "Settings did not open")
+        device.pressBack()
+    }
+
+    @Test
+    fun addingAnAppToAFullHomeMakesAPage() = withFullPages(pages = 2) {
+        swipeUp(fromY = dockCenterY())
+        val app = device.wait(Until.findObject(By.res("drawer_apps")), 5_000).children.first { it.isLongClickable }
+        longPress(app.visibleBounds)
+        device.wait(Until.findObject(By.text("Add to home")), 5_000).click()
+        waitUntil("the app is on a new page") {
+            pager.pageCount == 3 && pager.currentPage == 2 && (pager.pageAt(2) as ViewGroup).childCount == 1
+        }
+    }
+
+    @Test
+    fun pinchingAPageFilledByAWidgetShowsTheOverview() = withFullPages(pages = 1) {
+        pinch()
+        assertNotNull(device.wait(Until.findObject(By.text("Wallpaper")), 5_000), "The overview did not open")
+        // The plus is right of the last page.
+        device.click(device.displayWidth * 19 / 20, device.displayHeight / 3)
+        waitUntil("the new page is showing") { pager.pageCount == 2 && pager.currentPage == 1 && pager.scrollX == pager.width }
+        device.findObject(By.text("Settings")).click()
+        assertNotNull(device.wait(Until.findObject(By.res("settings_search")), 5_000), "Settings did not open")
+        device.pressBack()
+        waitUntil("home is back to normal") { pager.scaleX == 1f && dock.alpha == 1f }
+    }
+
+    @Test
+    fun theOverviewHasAListOfWidgets() {
+        pinch()
+        device.wait(Until.findObject(By.text("Wallpaper")), 5_000)
+        device.waitForIdle()
+        swipeUp(fromY = device.displayHeight / 2)
+        val app = device.wait(Until.findObject(By.res("widget_list").hasDescendant(By.clickable(true))), 5_000)
+        assertNotNull(app, "There are no widgets")
+        waitUntil("the sheet is up", onMain = false) { app.visibleBounds.top < device.displayHeight / 4 }
+        device.pressBack()
+        waitUntil("the sheet is down", onMain = false) {
+            device.findObject(By.res("widget_search"))?.let { it.visibleBounds.top > device.displayHeight / 2 } == true
+        }
+        device.pressBack()
+        waitUntil("home is back to normal") { pager.scaleX == 1f && dock.alpha == 1f }
+    }
+
+    private fun pinch() =
+        device.findObject(By.res(instrumentation.targetContext.packageName, "home_pager")).pinchClose(0.6f)
+
+    private fun openHomeMenu(place: Rect) {
+        longPress(place)
+        device.wait(Until.findObject(By.text("Home screen…")), 5_000).click()
+    }
+
+    /** Runs [test] with a real widget covering every home page, then puts the old layout back. */
+    private fun withFullPages(pages: Int, test: () -> Unit) {
+        val context = instrumentation.targetContext
+        val app = context.applicationContext as LauncherApp
+        val before = app.layout.value!!
+        device.executeShellCommand("appwidget grantbind --package ${context.packageName} --user 0")
+        val manager = AppWidgetManager.getInstance(context)
+        val provider = manager.installedProviders.first { it.configure == null }.provider
+        val host = AppWidgetHost(context, 1)
+        val dock = before.copy(items = before.items.filter { it.page < 0 }, pages = pages)
+        val full = (0 until pages).fold(dock) { layout, page ->
+            val id = host.allocateAppWidgetId()
+            assertTrue(manager.bindAppWidgetIdIfAllowed(id, provider), "Could not bind the widget")
+            layout.add(WidgetItem(provider.flattenToString(), id), page, CellArea(0, 0, 8, 14))
+        }
+        app.updateLayout { full }
+        try {
+            waitUntil("the widgets fill the pages") {
+                pager.pageCount == pages && firstPage.childCount == 1 && firstPage.getChildAt(0).run {
+                    this is WidgetView && width == pager.width && height == pager.height
+                }
+            }
+            test()
+        } finally {
+            app.updateLayout { before }
+            waitUntil("the old layout is back") { pager.pageCount == before.pages }
+        }
     }
 
     private fun names() = (0 until firstPage.childCount).map { firstPage.getChildAt(it).contentDescription?.toString() }

@@ -90,6 +90,22 @@ class HomeLayoutTest {
     }
 
     @Test
+    fun `a new item goes to the next page with room`() {
+        val full = HomeLayout(pages = 2).add(WidgetItem("weather"), 0, CellArea(0, 0, 8, 14))
+        val added = full.addWhereFree(AppItem("maps"), 2, 2, startPage = 0, grids)
+        assertEquals(2, added.pages)
+        assertEquals(1, added.items.last().page)
+    }
+
+    @Test
+    fun `a new item gets a new page when every page is full`() {
+        val full = HomeLayout(pages = 1).add(WidgetItem("weather"), 0, CellArea(0, 0, 8, 14))
+        val added = full.addWhereFree(WidgetItem("clock"), 8, 14, startPage = 0, grids)
+        assertEquals(2, added.pages)
+        assertEquals(1, added.items.last().page)
+    }
+
+    @Test
     fun `a layout survives being saved`() {
         val text = Json.encodeToString(HomeLayout.serializer(), layout)
         assertEquals(layout, Json.decodeFromString(HomeLayout.serializer(), text))

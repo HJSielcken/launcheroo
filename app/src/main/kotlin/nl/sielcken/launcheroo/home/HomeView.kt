@@ -4,6 +4,8 @@ import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Rect
 import android.view.Gravity
 import android.view.MotionEvent
@@ -12,7 +14,9 @@ import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.min
 import kotlin.math.roundToInt
 import nl.sielcken.launcheroo.R
 import nl.sielcken.launcheroo.settings.Settings
@@ -41,6 +45,14 @@ class HomeView(
         fun onSwipeStart(item: PlacedItem?, view: View?, up: Boolean, onDock: Boolean): Boolean
         fun onSwipeMove(dy: Float)
         fun onSwipeEnd(velocityY: Float)
+
+        /** Two fingers move towards each other, below 1, or apart, above 1. */
+        fun onPinch(scale: Float)
+        fun onPinchEnd()
+
+        /** A tap on the page in the middle of the overview. */
+        fun onOverviewTap()
+        fun onAddPage()
     }
 
     var settings = settings
@@ -72,6 +84,7 @@ class HomeView(
             }
 
             override fun isTakenAt(x: Float, y: Float): Boolean {
+                if (inOverview) return false
                 if (pageAt(y) == FEED) return true
                 val widget = itemAt(x, y)?.view as? WidgetView ?: return false
                 val bounds = boundsOf(widget)
@@ -86,6 +99,7 @@ class HomeView(
     init {
         orientation = VERTICAL
         val workspace = FrameLayout(context).apply {
+            clipChildren = false // In the overview, the pages next to the small one show too.
             addView(pager)
             addView(indicator, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(2f), Gravity.BOTTOM))
         }
@@ -214,12 +228,91 @@ class HomeView(
         }
     }
 
+    /** While set, touches move between the pages, and nothing on the pages reacts. */
+    var inOverview = false
+
+    /** The size of a page that fits above [bottom], compared to normal. */
+    fun overviewScale(bottom: Float) = min(OVERVIEW_SCALE, (bottom - paddingTop) / pager.height * OVERVIEW_FILL)
+
+    /** From 0, the normal home screen, to 1: pages made smaller to fit above [bottom], without the dock. */
+    fun setOverview(progress: Float, bottom: Float) {
+        val room = bottom - paddingTop
+        val small = overviewScale(bottom)
+        val scale = 1 - (1 - small) * progress
+        pager.pivotX = pager.width / 2f
+        pager.pivotY = 0f
+        pager.scaleX = scale
+        pager.scaleY = scale
+        pager.translationY = (room - pager.height * small) / 2 * progress
+        pager.spread = progress
+        dock.alpha = 1 - progress
+        dock.visibility = if (progress == 1f) INVISIBLE else VISIBLE
+        setBackgroundColor(Color.argb((OVERVIEW_DIM * progress).toInt(), 0, 0, 0))
+    }
+
+    private fun touchOverview(event: MotionEvent) {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            downX = event.x
+            downY = event.y
+            tapping = true
+        }
+        if (hypot(event.x - downX, event.y - downY) > touchSlop) tapping = false
+        if (!pager.isDragging && swipes.onTouch(event)) return
+        // The small page moves as far as the finger.
+        val inPager = MotionEvent.obtain(event)
+        inPager.transform(Matrix().apply { setScale(1 / pager.scaleX, 1 / pager.scaleY) })
+        pager.track(inPager)
+        inPager.recycle()
+        if (event.actionMasked == MotionEvent.ACTION_UP && tapping &&
+            event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout()
+        ) tapOverview(event.x - width / 2f)
+    }
+
+    private fun tapOverview(fromMiddle: Float) {
+        val page = pager.currentPage
+        when {
+            abs(fromMiddle) < pager.width * pager.scaleX / 2 -> listener.onOverviewTap()
+            fromMiddle < 0 -> pager.goToPage(page - 1)
+            page < pager.pageCount - 1 -> pager.goToPage(page + 1)
+            else -> listener.onAddPage()
+        }
+    }
+
+    private val pinch = Pinch(context, { listener.onPinch(it) }, { listener.onPinchEnd() })
+    private var pinching = false
+    private var tapping = false
+
+    /** The overview can close halfway a touch. What was touched first gets the rest. */
+    private var touchingOverview = false
+
     private val emptyLongPress = Runnable { listener.onEmptyLongClick() }
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f
     private var downY = 0f
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            touchingOverview = inOverview
+            pinching = false
+        }
+        // The fingers of a pinch never land at the same time, so the first may have started to swipe.
+        val justStarted = event.eventTime - event.downTime < PINCH_START_MS
+        val isPinch = pinch.onTouch(event, mayStart = justStarted || !pager.isDragging && !swipes.isSwiping)
+        if (isPinch && !pinching) {
+            val cancel = MotionEvent.obtain(event)
+            cancel.action = MotionEvent.ACTION_CANCEL
+            touch(cancel)
+            cancel.recycle()
+        }
+        pinching = isPinch
+        return isPinch || touch(event)
+    }
+
+    private fun touch(event: MotionEvent): Boolean {
+        if (touchingOverview) {
+            touchOverview(event)
+            return true
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
@@ -258,5 +351,13 @@ class HomeView(
         const val DOCK_SWIPE_MARGIN_DP = 20f
         const val HOP_MS = 360L
         const val LABEL_SP = 13f
+
+        // As in Nova Launcher.
+        const val OVERVIEW_SCALE = 0.7f
+
+        /** The part of the height that small pages can take. */
+        const val OVERVIEW_FILL = 0.96f
+        const val OVERVIEW_DIM = 110
+        const val PINCH_START_MS = 300
     }
 }

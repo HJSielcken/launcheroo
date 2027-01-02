@@ -32,6 +32,7 @@ It has no ads, no tracking and no internet permission.
 | Swipe down | Notifications |
 | Swipe right on the first page | Widget feed |
 | Long press | Menu |
+| Pinch | Pages, widgets, wallpaper and settings |
 
 ## Build
 
