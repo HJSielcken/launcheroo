@@ -40,8 +40,10 @@ class UndoBar(context: Context) : TextView(context) {
             hide()
         }
         contentDescription = message
-        accessibilityPaneTitle = message // Spoken when the bar appears.
+        accessibilityPaneTitle = null
         visibility = VISIBLE
+        // Spoken once the menu that was open has finished closing.
+        postDelayed({ if (visibility == VISIBLE && contentDescription == message) accessibilityPaneTitle = message }, SPEAK_AFTER_MS)
         bringToFront()
         val accessibility = context.getSystemService(AccessibilityManager::class.java)
         val time = if (accessibility.isTouchExplorationEnabled) SPOKEN_MS else SHOW_MS
@@ -58,5 +60,6 @@ class UndoBar(context: Context) : TextView(context) {
     private companion object {
         const val SHOW_MS = 8000
         const val SPOKEN_MS = 30_000
+        const val SPEAK_AFTER_MS = 1000L
     }
 }

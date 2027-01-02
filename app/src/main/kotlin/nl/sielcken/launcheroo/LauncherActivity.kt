@@ -150,7 +150,7 @@ class LauncherActivity : ComponentActivity() {
         WidgetPicker(this, { widgets.cellsOf(it, home.grids, cellWidth, cellHeight) }, ::addWidget)
             .also(content::addView)
     }
-    private val settingsOverlay by lazy {
+    private val settingsOverlay: SettingsOverlay by lazy {
         val pages = SettingsPages(
             layout = launcherApp.layout.filterNotNull(),
             onAdd = { launcherApp.updateLayout { it.withPages(it.pages + 1) } },
@@ -159,7 +159,10 @@ class LauncherActivity : ComponentActivity() {
         val novaImport = SettingsImport(
             canUndo = launcherApp.beforeImport.map { it.layout != null },
             onImport = { novaFile.launch(arrayOf("*/*")) },
-            onUndo = launcherApp::undoImport,
+            onUndo = {
+                settingsOverlay.close()
+                launcherApp.undoImport()
+            },
         )
         SettingsOverlay(
             this, home, launcherApp.settings, launcherApp.shownApps, pages, novaImport,
