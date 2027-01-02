@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -192,9 +191,8 @@ class FolderOverlay(
                 Box(Modifier.fillMaxWidth().height(TITLE_HEIGHT.dp), contentAlignment = Alignment.Center) {
                     BasicText(
                         folder.name,
-                        style = TextStyle(color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                        style = TextStyle(color = Color.White, fontSize = with(density) { minOf(15.sp.toPx(), 20.dp.toPx()).toSp() }, fontWeight = FontWeight.Medium),
                         maxLines = 1,
-                        autoSize = TextAutoSize.StepBased(8.sp, 15.sp),
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.clickable { editing = true }.padding(horizontal = 40.dp, vertical = 8.dp),
                     )

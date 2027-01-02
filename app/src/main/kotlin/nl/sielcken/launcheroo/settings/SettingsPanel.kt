@@ -49,16 +49,21 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.TextStyle
@@ -231,6 +236,8 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, onSearching: (
                 "✕",
                 Modifier.clickable { onQuery("") }.padding(12.dp).semantics { contentDescription = clear },
                 Color.White,
+                fontSize = with(LocalDensity.current) { 16.dp.toSp() }, // Fits the field at any text size.
+                lineHeight = with(LocalDensity.current) { 24.dp.toSp() },
             )
         }
     }
@@ -262,25 +269,36 @@ private fun SettingRow(title: String, modifier: Modifier = Modifier, value: Stri
 @Composable
 private fun Stepper(title: Int, value: Int, range: IntRange, onChange: (Int) -> Unit) {
     val name = stringResource(title)
+    // Only changes are spoken, not the values that are there when settings opens.
+    var touched by remember { mutableStateOf(false) }
+    fun change(to: Int) {
+        touched = true
+        onChange(to)
+    }
     SettingRow(name) {
         val fewer = stringResource(R.string.fewer, name)
         val more = stringResource(R.string.more, name)
-        TextButton({ onChange(value - 1) }, Modifier.semantics { contentDescription = fewer }, value > range.first) {
+        TextButton({ change(value - 1) }, Modifier.semantics { contentDescription = fewer }, value > range.first) {
             Text("−", fontSize = 22.sp)
         }
-        Text("$value", Modifier.widthIn(min = 28.dp).semantics { liveRegion = LiveRegionMode.Polite }, Color.White, textAlign = TextAlign.Center)
-        TextButton({ onChange(value + 1) }, Modifier.semantics { contentDescription = more }, value < range.last) {
+        Text("$value", Modifier.widthIn(min = 28.dp).semantics { if (touched) liveRegion = LiveRegionMode.Polite }, Color.White, textAlign = TextAlign.Center)
+        TextButton({ change(value + 1) }, Modifier.semantics { contentDescription = more }, value < range.last) {
             Text("+", fontSize = 22.sp)
         }
     }
 }
 
 @Composable
-private fun Toggle(title: Int, checked: Boolean, onChange: (Boolean) -> Unit) = SettingRow(
-    stringResource(title),
-    Modifier.toggleable(checked, role = Role.Switch, onValueChange = onChange)
-        .semantics { liveRegion = LiveRegionMode.Polite },
-) { Switch(checked, onCheckedChange = null) }
+private fun Toggle(title: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+    var touched by remember { mutableStateOf(false) }
+    val row = Modifier
+        .toggleable(checked, role = Role.Switch) {
+            touched = true
+            onChange(it)
+        }
+        .semantics { if (touched) liveRegion = LiveRegionMode.Polite }
+    SettingRow(stringResource(title), row) { Switch(checked, onCheckedChange = null) }
+}
 
 @Composable
 private fun IconSizeRow(percent: Int, onChange: (Int) -> Unit) {
@@ -293,9 +311,18 @@ private fun IconSizeRow(percent: Int, onChange: (Int) -> Unit) {
             onValueChange = { dragged = (it / 5).roundToInt() * 5 },
             onValueChangeFinished = { onChange(dragged) },
             valueRange = Settings.ICON_PERCENT.run { first.toFloat()..last.toFloat() },
-            modifier = Modifier.widthIn(max = 200.dp).semantics {
+            modifier = Modifier.widthIn(max = 200.dp).clearAndSetSemantics {
                 contentDescription = name
                 stateDescription = "$dragged%"
+                val range = Settings.ICON_PERCENT
+                progressBarRangeInfo = ProgressBarRangeInfo(dragged.toFloat(), range.first.toFloat()..range.last.toFloat())
+                setProgress { wanted ->
+                    val rounded = ((wanted / 5).roundToInt() * 5).coerceIn(range)
+                    (rounded != dragged).also {
+                        dragged = rounded
+                        onChange(rounded)
+                    }
+                }
             },
         )
     }

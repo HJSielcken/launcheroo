@@ -29,7 +29,6 @@ class UndoBar(context: Context) : TextView(context) {
             setColor(PanelColor.toArgb())
         }
         visibility = GONE
-        accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
     }
 
     /** [message] is only spoken. */
@@ -40,8 +39,9 @@ class UndoBar(context: Context) : TextView(context) {
             onUndo()
             hide()
         }
-        visibility = VISIBLE
         contentDescription = message
+        accessibilityPaneTitle = message // Spoken when the bar appears.
+        visibility = VISIBLE
         bringToFront()
         val accessibility = context.getSystemService(AccessibilityManager::class.java)
         val time = if (accessibility.isTouchExplorationEnabled) SPOKEN_MS else SHOW_MS
@@ -52,7 +52,6 @@ class UndoBar(context: Context) : TextView(context) {
         if (visibility == GONE) return
         removeCallbacks(expire)
         visibility = GONE
-        contentDescription = null
         onExpired()
     }
 

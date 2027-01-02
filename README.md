@@ -4,6 +4,14 @@ A minimal, fast Android launcher for Android 17 and newer.
 
 It has no ads, no tracking and no internet permission.
 
+| Home | Search | Drawer |
+| --- | --- | --- |
+| ![Home screen](docs/screenshots/home.png) | ![App search](docs/screenshots/search.png) | ![App drawer](docs/screenshots/drawer.png) |
+
+| Folder | Settings | Edit |
+| --- | --- | --- |
+| ![Open folder](docs/screenshots/folder.png) | ![Settings with live preview](docs/screenshots/settings.png) | ![Editing an app](docs/screenshots/edit.png) |
+
 ## Features
 
 - Home pages and a dock without padding, with folders
