@@ -355,7 +355,9 @@ class HomeView(
         inPager.transform(Matrix().apply { setScale(1 / pager.scaleX, 1 / pager.scaleY) })
         pager.track(inPager)
         inPager.recycle()
-        if (event.actionMasked == MotionEvent.ACTION_UP && tapping) tapOverview(event.x - width / 2f)
+        if (event.actionMasked == MotionEvent.ACTION_UP && tapping &&
+            event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout()
+        ) tapOverview(event.x - width / 2f)
     }
 
     private fun tapOverview(fromMiddle: Float) {

@@ -66,7 +66,8 @@ class HomeScreenTest {
     @Test
     fun homeIconsUseASevenByFourGridWithoutPadding() {
         assertEquals(3, pager.pageCount)
-        val icon = firstPage.getChildAt(0)
+        // Other tests can change the order of the icons.
+        val icon = (0 until firstPage.childCount).map(firstPage::getChildAt).minBy { it.left }
         assertEquals(0, icon.left)
         assertEquals(firstPage.width / 4f, icon.width.toFloat(), 1f)
         assertEquals(firstPage.height / 7f, icon.height.toFloat(), 1f)

@@ -474,7 +474,10 @@ class LauncherActivity : ComponentActivity() {
         overview.open(up = withWidgets)
     }
 
-    private fun openWallpapers() = startActivity(Intent(Intent.ACTION_SET_WALLPAPER))
+    private fun openWallpapers() {
+        overview.close()
+        startActivity(Intent(Intent.ACTION_SET_WALLPAPER))
+    }
 
     private fun addToHome(appId: String) {
         val startPage = home.pager.currentPage.coerceAtLeast(0)
