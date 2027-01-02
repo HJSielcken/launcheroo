@@ -410,9 +410,11 @@ class LauncherActivity : ComponentActivity() {
 
         override fun onMenu(source: DragSource) = showMenu(source)
 
-        override fun onPageNeeded() = launcherApp.updateLayout { current ->
-            val lastIsUsed = current.items.any { it.page == current.pages - 1 }
-            if (lastIsUsed) current.copy(pages = current.pages + 1) else current
+        override fun onPageNeeded(): Boolean {
+            fun HomeLayout.lastIsUsed() = items.any { it.page == pages - 1 }
+            launcherApp.updateLayout { if (it.lastIsUsed()) it.copy(pages = it.pages + 1) else it }
+            // The new page can be saved already, but not on screen yet.
+            return layout.lastIsUsed() || layout.pages > home.pager.pageCount
         }
     }
 
