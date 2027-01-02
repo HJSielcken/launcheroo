@@ -35,14 +35,14 @@ class SettingsOverlay(
         private set
 
     /** Also while it slides away. */
-    private var isShown by mutableStateOf(false)
+    private var hasContent by mutableStateOf(false)
 
     private var query by mutableStateOf("")
     private val panelHeight get() = (home.height * (1 - PREVIEW)).toInt()
 
     private val panel = ComposeView(context).apply {
         setContent {
-            if (isShown) LauncherooTheme {
+            if (hasContent) LauncherooTheme {
                 SettingsPanel(
                     settings, apps, pages, novaImport, query, { query = it }, ::expand, onChange, { close() },
                 )
@@ -60,7 +60,7 @@ class SettingsOverlay(
     fun open() {
         if (isOpen) return
         isOpen = true
-        isShown = true
+        hasContent = true
         query = ""
         visibility = VISIBLE
         panelChanged()
@@ -107,7 +107,7 @@ class SettingsOverlay(
     }
 
     private fun hide() {
-        isShown = false
+        hasContent = false
         visibility = GONE
     }
 
