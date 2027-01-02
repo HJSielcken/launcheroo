@@ -73,6 +73,7 @@ import nl.sielcken.launcheroo.apps.IconStore
 import nl.sielcken.launcheroo.apps.normalizeForSearch
 import nl.sielcken.launcheroo.apps.searchApps
 import nl.sielcken.launcheroo.data.LaunchHistory
+import nl.sielcken.launcheroo.home.HomeLayout
 import nl.sielcken.launcheroo.ui.AccentColor
 import nl.sielcken.launcheroo.ui.AppCell
 import nl.sielcken.launcheroo.ui.LaunchFromView
@@ -89,6 +90,7 @@ class SearchOverlay(
     context: Context,
     private val appFlow: StateFlow<List<App>?>,
     private val historyFlow: StateFlow<LaunchHistory>,
+    private val layoutFlow: StateFlow<HomeLayout?>,
     private val icons: IconStore,
     private val onLaunch: LaunchFromView,
     private val onPick: (query: String, App) -> Unit,
@@ -148,12 +150,15 @@ class SearchOverlay(
     private fun Content() {
         val apps by appFlow.collectAsState()
         val history by historyFlow.collectAsState()
+        val layout by layoutFlow.collectAsState()
         // Ranking uses one moment in time, so icons do not move while the panel is open.
         val now = remember(timesOpened) { System.currentTimeMillis() }
-        val shown = remember(apps, history, query, tab, now) {
+        val shown = remember(apps, history, layout, query, tab, now) {
             val all = apps.orEmpty()
-            if (query.isBlank()) appsForTab(tab, all.filterNot { it.edit.hidden }, history, now, TAB_APPS)
-            else {
+            if (query.isBlank()) {
+                val visible = all.filterNot { it.edit.hidden }
+                appsForTab(tab, visible, history, now, TAB_APPS, layout?.placedApps.orEmpty())
+            } else {
                 val picked = history.picks[normalizeForSearch(query)]
                 searchApps(all, query, { history.score(it.id, now) }, isPick = { it.id == picked })
             }
