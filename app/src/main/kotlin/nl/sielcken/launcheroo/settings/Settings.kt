@@ -1,6 +1,7 @@
 package nl.sielcken.launcheroo.settings
 
 import kotlinx.serialization.Serializable
+import nl.sielcken.launcheroo.apps.AppEdit
 
 enum class SwipeAction { NONE, SEARCH, DRAWER, NOTIFICATIONS, APP }
 
@@ -22,7 +23,14 @@ data class Settings(
     val swipeUp: Swipe = Swipe(SwipeAction.SEARCH),
     val swipeDown: Swipe = Swipe(SwipeAction.NOTIFICATIONS),
     val dockSwipeUp: Swipe = Swipe(SwipeAction.DRAWER),
+    /** Changed names and icons and hidden apps, by app id. */
+    val apps: Map<String, AppEdit> = emptyMap(),
 ) {
+    fun edit(appId: String, change: (AppEdit) -> AppEdit): Settings {
+        val edit = change(apps[appId] ?: AppEdit())
+        return copy(apps = if (edit == AppEdit()) apps - appId else apps + (appId to edit))
+    }
+
     companion object {
         val COLUMNS = 3..8
         val ROWS = 3..12

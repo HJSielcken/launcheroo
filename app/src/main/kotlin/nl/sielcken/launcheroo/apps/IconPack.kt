@@ -49,6 +49,10 @@ class IconPack private constructor(private val resources: Resources, private val
     /** The pack's own icon for an app. */
     fun iconFor(component: String, densityDpi: Int): Drawable? = names[component]?.let { drawable(it, densityDpi) }
 
+    /** Names of all images that are used for an app. */
+    fun images(): List<String> =
+        names.values.distinct().filter { resources.getIdentifier(it, "drawable", packageName) != 0 }
+
     val restylesOthers get() = backs.isNotEmpty() || masks.isNotEmpty() || fronts.isNotEmpty()
 
     /** Gives an app without its own icon the shape and background of the pack. */
@@ -76,14 +80,7 @@ class IconPack private constructor(private val resources: Resources, private val
         return result
     }
 
-    private fun drawable(name: String, densityDpi: Int): Drawable? {
-        val id = resources.getIdentifier(name, "drawable", packageName)
-        return if (id == 0) null else try {
-            resources.getDrawableForDensity(id, densityDpi, null)
-        } catch (_: Resources.NotFoundException) {
-            null
-        }
-    }
+    private fun drawable(name: String, densityDpi: Int) = drawable(resources, packageName, name, densityDpi)
 
     private fun read(parser: XmlPullParser) {
         while (parser.next() != XmlPullParser.END_DOCUMENT) {
@@ -106,6 +103,23 @@ class IconPack private constructor(private val resources: Resources, private val
         .map(parser::getAttributeValue)
 
     companion object {
+        private fun drawable(resources: Resources, packageName: String, name: String, densityDpi: Int): Drawable? {
+            val id = resources.getIdentifier(name, "drawable", packageName)
+            return if (id == 0) null else try {
+                resources.getDrawableForDensity(id, densityDpi, null)
+            } catch (_: Resources.NotFoundException) {
+                null
+            }
+        }
+
+        /** One image, as "package/image", without reading the whole pack. */
+        fun image(packages: PackageManager, name: String, densityDpi: Int): Drawable? = try {
+            val packageName = name.substringBefore('/')
+            drawable(packages.getResourcesForApplication(packageName), packageName, name.substringAfter('/'), densityDpi)
+        } catch (_: PackageManager.NameNotFoundException) {
+            null
+        }
+
         /** Reads a pack. Returns null when it is not installed or has no icon list. */
         fun load(packages: PackageManager, packageName: String): IconPack? = try {
             val resources = packages.getResourcesForApplication(packageName)

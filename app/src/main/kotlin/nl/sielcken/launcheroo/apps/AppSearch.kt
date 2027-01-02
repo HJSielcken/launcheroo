@@ -5,6 +5,9 @@ import java.text.Normalizer
 interface Searchable {
     val label: String
     val searchText: String
+
+    /** Another name that also finds it. */
+    val otherSearchText: String? get() = null
 }
 
 private val accents = Regex("\\p{Mn}+")
@@ -15,8 +18,8 @@ fun normalizeForSearch(text: String): String =
 
 /**
  * Items matching [query], best first: names that start with it, then names with a later word that
- * starts with it, then names that contain it. Typos are forgiven when nothing matches. [weight] breaks ties, highest first. An item that
- * [isPick] accepts goes before all others.
+ * starts with it, then names that contain it. Typos are forgiven when nothing matches. [weight] breaks
+ * ties, highest first. An item that [isPick] accepts goes before all others.
  */
 fun <T : Searchable> searchApps(
     apps: List<T>,
@@ -27,11 +30,13 @@ fun <T : Searchable> searchApps(
     val text = normalizeForSearch(query)
     if (text.isEmpty()) return emptyList()
     return apps
-        .mapNotNull { app -> matchRank(app.searchText, text)?.let { app to it } }
-        .ifEmpty { apps.mapNotNull { app -> typoRank(app.searchText, text)?.let { app to it } } }
+        .mapNotNull { app -> rank(app) { matchRank(it, text) }?.let { app to it } }
+        .ifEmpty { apps.mapNotNull { app -> rank(app) { typoRank(it, text) }?.let { app to it } } }
         .sortedWith(compareBy<Pair<T, Int>> { !isPick(it.first) }.thenBy { it.second }.thenByDescending { weight(it.first) })
         .map { it.first }
 }
+
+private fun rank(app: Searchable, rank: (String) -> Int?) = listOfNotNull(app.searchText, app.otherSearchText).mapNotNull(rank).minOrNull()
 
 private fun typoRank(name: String, query: String): Int? = name.indices
     .filter { it == 0 || !name[it - 1].isLetterOrDigit() }

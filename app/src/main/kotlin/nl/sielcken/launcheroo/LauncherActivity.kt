@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nl.sielcken.launcheroo.apps.App
+import nl.sielcken.launcheroo.apps.AppEditor
 import nl.sielcken.launcheroo.apps.IconStore
 import nl.sielcken.launcheroo.apps.IconStyle
 import nl.sielcken.launcheroo.apps.renderFolderIcon
@@ -113,14 +114,14 @@ class LauncherActivity : ComponentActivity() {
     // These are created after home is on screen, so they do not slow down the first frame.
     private val drawer by lazy {
         DrawerSheet(
-            this, launcherApp.apps.apps, launcherApp.history, icons, launcherApp.settings,
+            this, launcherApp.shownApps, launcherApp.history, icons, launcherApp.settings,
             launcherApp.layout,
             ::fadeHome, ::launchApp, ::pickUpApp, ::openDrawerFolder, ::openSearch, ::openSettings,
         ).also(content::addView)
     }
     private val search by lazy {
         SearchOverlay(
-            this, launcherApp.apps.apps, launcherApp.history, icons,
+            this, launcherApp.shownApps, launcherApp.history, icons,
             ::launchApp, launcherApp::recordPick, ::pickUpApp, if (hasStore()) ::searchStore else null,
         ).also(content::addView)
     }
@@ -129,6 +130,12 @@ class LauncherActivity : ComponentActivity() {
             this, icons, ::launchApp, ::pickUpFromFolder,
             onEdited = { id, item -> launcherApp.updateLayout { it.replace(id, item) } },
         ).also(content::addView)
+    }
+
+    private val editor by lazy {
+        AppEditor(this, icons) { id, name, icon ->
+            launcherApp.updateSettings { now -> now.edit(id) { it.copy(name = name, icon = icon) } }
+        }.also(content::addView)
     }
 
     private val undoBar by lazy {
@@ -155,7 +162,7 @@ class LauncherActivity : ComponentActivity() {
             onUndo = launcherApp::undoImport,
         )
         SettingsOverlay(
-            this, home, launcherApp.settings, launcherApp.apps.apps, pages, novaImport,
+            this, home, launcherApp.settings, launcherApp.shownApps, pages, novaImport,
             launcherApp::updateSettings,
             onClosed = { launcherApp.updateLayout { it.fit(home.grids) } },
         ).also(content::addView)
@@ -180,7 +187,7 @@ class LauncherActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             combine(
-                launcherApp.apps.apps.filterNotNull(),
+                launcherApp.shownApps.filterNotNull(),
                 launcherApp.layout.filterNotNull(),
                 launcherApp.savedSettings.filterNotNull(),
                 ::Triple,
@@ -194,8 +201,10 @@ class LauncherActivity : ComponentActivity() {
 
     private suspend fun showHome(installed: List<App>, saved: HomeLayout, settings: Settings) {
         apps = installed.associateBy { it.id }
-        if (settings != home.settings) {
-            home.change(settings)
+        // Edited apps do not change the grid.
+        val look = settings.copy(apps = emptyMap())
+        if (look != home.settings) {
+            home.change(look)
             icons.style = IconStyle(home.iconSizePx, settings.iconPack)
             folderIcons.clear()
         }
@@ -238,7 +247,7 @@ class LauncherActivity : ComponentActivity() {
         is FolderItem -> {
             val inside = item.appIds.mapNotNull { apps[it] }
             val icon = if (item.tapOpensFirst) inside.firstOrNull()?.let { icons.get(it) }
-            else folderIcons.getOrPut(inside.take(4).map { it.id to it.updatedAt }) {
+            else folderIcons.getOrPut(inside.take(4).map { it.id to it.iconVersion }) {
                 renderFolderIcon(home.iconSizePx, inside.take(4).map { icons.get(it) })
             }
             icon?.let { ItemLook(placed, it, item.name) }
@@ -247,7 +256,7 @@ class LauncherActivity : ComponentActivity() {
     }
 
     /** Folder previews by what they show, so an unchanged folder keeps its picture. */
-    private val folderIcons = ConcurrentHashMap<List<Pair<String, Long>>, Bitmap>()
+    private val folderIcons = ConcurrentHashMap<List<Pair<String, Any>>, Bitmap>()
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -283,6 +292,7 @@ class LauncherActivity : ComponentActivity() {
         search.close(animate = false)
         folder.close(animate = false)
         settingsOverlay.close()
+        editor.close()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -296,6 +306,7 @@ class LauncherActivity : ComponentActivity() {
             openMenu?.dismiss()
             openMenu = null
         }
+        editor.isOpen -> true.also { editor.close() }
         resizeFrame != null -> true.also { endResize() }
         settingsOverlay.isOpen -> true.also { settingsOverlay.back() }
         widgetPicker.isOpen -> true.also { widgetPicker.close() }
@@ -457,7 +468,7 @@ class LauncherActivity : ComponentActivity() {
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.import_action) { _, _ ->
                     settingsOverlay.close()
-                    launcherApp.applyImport(import.settings, import.layout)
+                    launcherApp.applyImport(import.settings, import.layout, import.iconFiles)
                     setUpImportedWidgets(import.layout.items.filter { it.item is WidgetItem })
                 }
                 .show()
@@ -476,6 +487,13 @@ class LauncherActivity : ComponentActivity() {
                 items.count { it.page == DRAWER },
             ),
             getString(R.string.import_widgets, items.count { it.item is WidgetItem }),
+            settings.apps.values.takeIf { it.isNotEmpty() }?.let { edits ->
+                getString(
+                    R.string.import_edits,
+                    edits.count { it.hidden },
+                    edits.count { it.name != null || it.icon != null },
+                )
+            },
             import.missingApps.takeIf { it.isNotEmpty() }?.let { getString(R.string.import_missing, it.joinToString()) },
             import.skippedShortcuts.takeIf { it > 0 }?.let { getString(R.string.import_shortcuts, it) },
         ).joinToString("\n\n")
@@ -599,9 +617,15 @@ class LauncherActivity : ComponentActivity() {
                 is DragSource.NewApp -> {
                     item(R.string.add_to_home) { addToHome(source.appId) }
                     drawerFolderMenu(source.appId)
+                    if (app?.edit?.hidden == true) item(R.string.show_app) { setHidden(source.appId, false) }
+                    else item(R.string.hide_app) { hideWithUndo(source.appId) }
                 }
             }
             if (app != null) {
+                item(R.string.edit_folder) {
+                    folder.close()
+                    editor.open(app)
+                }
                 item(R.string.app_info) {
                     getSystemService(LauncherApps::class.java)
                         .startAppDetailsActivity(app.info.componentName, app.info.user, null, null)
@@ -616,6 +640,26 @@ class LauncherActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun setHidden(appId: String, hidden: Boolean) =
+        launcherApp.updateSettings { now -> now.edit(appId) { it.copy(hidden = hidden) } }
+
+    /** Also takes the app out of its drawer folder, because a folder shows everything in it. */
+    private fun hideWithUndo(appId: String) {
+        val inFolder = launcherApp.layout.value?.drawerFolders?.find { appId in (it.item as FolderItem).appIds }
+        folder.close()
+        undoBar.show(
+            onUndo = {
+                setHidden(appId, false)
+                if (inFolder != null) launcherApp.updateLayout { now ->
+                    if (now[inFolder.id] == null) now.restore(inFolder, home.grids) else now.replace(inFolder.id, inFolder.item)
+                }
+            },
+            onExpired = {},
+        )
+        launcherApp.updateLayout { it.moveInDrawer(appId, null) }
+        setHidden(appId, true)
     }
 
     private fun removeWithUndo(item: PlacedItem) {

@@ -4,7 +4,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class AppSearchTest {
-    private class Item(override val label: String, val weight: Double = 0.0) : Searchable {
+    private class Item(override val label: String, val weight: Double = 0.0, original: String? = null) : Searchable {
+        override val otherSearchText = original?.let(::normalizeForSearch)
         override val searchText = normalizeForSearch(label)
     }
 
@@ -47,6 +48,21 @@ class AppSearchTest {
         assertEquals(listOf("Google Maps"), search("mpas", *apps))
         assertEquals(emptyList(), search("spotify", *apps))
         assertEquals(emptyList(), search("xyz", *apps))
+    }
+
+    @Test
+    fun `a renamed app is found by both names`() {
+        val app = Item("Telly", original = "YouTube")
+        assertEquals(listOf("Telly"), search("tel", app, Item("Clock")))
+        assertEquals(listOf("Telly"), search("you", app, Item("Clock")))
+        assertEquals(listOf("Telly"), search("yuotube", app, Item("Clock")))
+    }
+
+    @Test
+    fun `icons made for an app come first`() {
+        val images = listOf("alarm", "my_maps", "maps", "google_maps")
+        assertEquals(listOf("maps", "google_maps", "my_maps", "alarm"), imagesFor("Maps", images))
+        assertEquals(listOf("google_maps", "maps", "my_maps", "alarm"), imagesFor("Google Maps", images))
     }
 
     @Test

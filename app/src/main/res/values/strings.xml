@@ -13,6 +13,12 @@
     <string name="swipe_opens_folder">Swipe up opens folder</string>
     <string name="tap_opens_first">Tap opens first app</string>
     <string name="add_to_home">Add to home</string>
+    <string name="hide_app">Hide from drawer</string>
+    <string name="show_app">Show in drawer</string>
+    <string name="hidden_apps">Hidden apps</string>
+    <string name="change_icon">Change icon</string>
+    <string name="search_icons">Search icons</string>
+    <string name="reset">Reset</string>
     <string name="remove">Remove</string>
     <string name="app_info">App info</string>
     <string name="uninstall">Uninstall</string>
@@ -60,6 +66,7 @@
     <string name="import_grid">Grid: %1$d × %2$d\nPages: %3$d\nDock icons: %4$d</string>
     <string name="import_items">Apps: %1$d\nFolders: %2$d\nDrawer folders: %3$d</string>
     <string name="import_widgets">Widgets: %1$d</string>
+    <string name="import_edits">Hidden apps: %1$d\nChanged names and icons: %2$d</string>
     <string name="import_missing">Not installed: %1$s</string>
     <string name="import_shortcuts">Skipped shortcuts: %1$d</string>
     <string name="search_settings">Search settings</string>
@@ -75,6 +82,7 @@
     <string name="find_icon_size">bigger smaller scale large small zoom</string>
     <string name="find_dock_icons">favorites hotseat bottom bar count number columns</string>
     <string name="find_drawer_columns">all apps grid list size</string>
+    <string name="find_hidden_apps">hide show invisible secret drawer unhide</string>
     <string name="find_swipe_up">gesture home search action</string>
     <string name="find_swipe_down">gesture home notifications action pull</string>
     <string name="find_dock_swipe_up">gesture drawer all apps action bottom</string>

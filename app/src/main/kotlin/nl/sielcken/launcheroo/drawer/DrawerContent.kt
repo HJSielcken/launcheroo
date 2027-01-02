@@ -91,10 +91,10 @@ fun DrawerContent(
     // Apps in a folder are not repeated in the list.
     val listed = remember(apps, folders) {
         val inFolders = folders.flatMapTo(HashSet()) { folder -> folder.apps.map { it.id } }
-        apps.filter { it.id !in inFolders }
+        apps.filter { it.id !in inFolders && !it.edit.hidden }
     }
     val suggested = remember(apps, history, columns) {
-        appsForTab(SearchTab.FREQUENT, apps, history, System.currentTimeMillis(), columns)
+        appsForTab(SearchTab.FREQUENT, apps.filterNot { it.edit.hidden }, history, System.currentTimeMillis(), columns)
             .filter { it.id in history.records }
     }
     val gridState = rememberLazyGridState()

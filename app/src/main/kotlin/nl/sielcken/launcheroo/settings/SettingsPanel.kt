@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -23,6 +24,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
@@ -127,6 +129,9 @@ fun SettingsPanel(
             Stepper(R.string.drawer_columns, settings.drawerColumns, Settings.DRAWER_COLUMNS) { n ->
                 onChange { it.copy(drawerColumns = n) }
             }
+        },
+        Setting(R.string.dock_and_drawer, R.string.hidden_apps, R.string.find_hidden_apps) {
+            HiddenAppsRow(apps) { id, hide -> onChange { now -> now.edit(id) { it.copy(hidden = hide) } } }
         },
         Setting(R.string.gestures, R.string.swipe_up, R.string.find_swipe_up) {
             SwipeRow(R.string.swipe_up, settings.swipeUp, apps) { swipe -> onChange { it.copy(swipeUp = swipe) } }
@@ -282,6 +287,39 @@ private fun IconPackRow(selected: String?, onPick: (String?) -> Unit) {
         val choices = listOf(null to none) + packs
         ChoiceDialog(R.string.icon_pack, choices.map { it.second }, choices.indexOfFirst { it.first == selected }, { open = false }) { onPick(choices[it].first) }
     }
+}
+
+@Composable
+private fun HiddenAppsRow(apps: List<App>, onChange: (String, Boolean) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    SettingRow(
+        stringResource(R.string.hidden_apps),
+        Modifier.clickable { open = true },
+        value = "${apps.count { it.edit.hidden }}",
+    )
+    if (!open) return
+    // Hidden ones first, and rows stay where they are while the list is open.
+    val order = remember { apps.sortedBy { !it.edit.hidden }.map { it.id } }
+    val byId = apps.associateBy { it.id }
+    AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text(stringResource(R.string.hidden_apps)) },
+        text = {
+            LazyColumn {
+                items(order.mapNotNull(byId::get), key = { it.id }) { app ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .toggleable(app.edit.hidden, role = Role.Checkbox) { onChange(app.id, it) },
+                    ) {
+                        Checkbox(app.edit.hidden, onCheckedChange = null)
+                        Text(app.label, Modifier.padding(start = 12.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ open = false }) { Text(stringResource(R.string.done)) } },
+    )
 }
 
 @Composable

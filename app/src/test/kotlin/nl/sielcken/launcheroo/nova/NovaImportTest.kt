@@ -1,5 +1,6 @@
 package nl.sielcken.launcheroo.nova
 
+import nl.sielcken.launcheroo.apps.AppEdit
 import nl.sielcken.launcheroo.home.AppItem
 import nl.sielcken.launcheroo.home.CellArea
 import nl.sielcken.launcheroo.home.DOCK
@@ -30,7 +31,9 @@ class NovaImportTest {
         vararg items: NovaItem,
         settings: Map<String, String> = emptyMap(),
         folders: List<NovaDrawerFolder> = emptyList(),
-    ) = importNova(NovaBackup(settings, items.toList(), folders), installed, mainUser = 0, Settings())
+        hidden: List<NovaApp> = emptyList(),
+        edits: List<NovaEdit> = emptyList(),
+    ) = importNova(NovaBackup(settings, items.toList(), folders, hidden, edits), installed, mainUser = 0, Settings())
 
     @Test
     fun `settings are taken over and unknown ones stay as they are`() {
@@ -101,6 +104,20 @@ class NovaImportTest {
         assertEquals(AppItem("com.chat/com.chat.New#0"), result.layout.items.single().item)
         assertEquals(listOf("Gone"), result.missingApps)
         assertEquals(1, result.skippedShortcuts)
+    }
+
+    @Test
+    fun `hidden apps, names and icons are taken over`() {
+        val image = byteArrayOf(1, 2, 3)
+        val mail = NovaApp("com.mail/com.mail.Inbox", -1)
+        val result = import(
+            hidden = listOf(mail, NovaApp("com.maps/com.maps.Other", -1)),
+            edits = listOf(NovaEdit(mail, "Post", null), NovaEdit(NovaApp("com.maps/com.maps.Map", -1), null, image)),
+        )
+        assertEquals(AppEdit(name = "Post", hidden = true), result.settings.apps["com.mail/com.mail.Inbox#0"])
+        val (file, bytes) = result.iconFiles.entries.single()
+        assertEquals(AppEdit(icon = "file:$file"), result.settings.apps["com.maps/com.maps.Map#0"])
+        assertEquals(image, bytes)
     }
 
     @Test

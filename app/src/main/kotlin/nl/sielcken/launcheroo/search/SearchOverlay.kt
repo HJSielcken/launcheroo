@@ -144,7 +144,7 @@ class SearchOverlay(
         val now = remember(timesOpened) { System.currentTimeMillis() }
         val shown = remember(apps, history, query, tab, now) {
             val all = apps.orEmpty()
-            if (query.isBlank()) appsForTab(tab, all, history, now, TAB_APPS)
+            if (query.isBlank()) appsForTab(tab, all.filterNot { it.edit.hidden }, history, now, TAB_APPS)
             else {
                 val picked = history.picks[normalizeForSearch(query)]
                 searchApps(all, query, { history.score(it.id, now) }, isPick = { it.id == picked })

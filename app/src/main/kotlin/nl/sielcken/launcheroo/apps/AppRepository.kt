@@ -51,13 +51,13 @@ class AppRepository(private val context: Context, scope: CoroutineScope) {
                     App(
                         info = info,
                         id = "${info.componentName.flattenToString()}#$serial",
-                        label = info.label.toString(),
+                        originalLabel = info.label.toString(),
                         updatedAt = updateTime(info),
                     )
                 }
             }
             .filter { it.packageName != context.packageName }
-            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+            .sortedByName()
 
     private fun updateTime(info: LauncherActivityInfo): Long = try {
         context.packageManager.getPackageInfo(info.componentName.packageName, 0).lastUpdateTime

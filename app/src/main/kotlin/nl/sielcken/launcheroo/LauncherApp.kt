@@ -6,16 +6,23 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import nl.sielcken.launcheroo.apps.App
 import nl.sielcken.launcheroo.apps.AppRepository
+import nl.sielcken.launcheroo.apps.edited
+import nl.sielcken.launcheroo.apps.iconFolder
 import nl.sielcken.launcheroo.data.LaunchHistory
 import nl.sielcken.launcheroo.data.jsonStore
 import nl.sielcken.launcheroo.home.HomeLayout
 import nl.sielcken.launcheroo.settings.Settings
+import java.io.File
 
 @Serializable
 data class BeforeImport(val settings: Settings? = null, val layout: HomeLayout? = null)
@@ -55,6 +62,12 @@ class LauncherApp : Application() {
         scope.launch { layoutStore.updateData { change(it) } }
     }
 
+    /** Installed apps with the user's own names and icons. Null until both are read. */
+    val shownApps: StateFlow<List<App>?> by lazy {
+        val edits = savedSettings.filterNotNull().map { it.apps }.distinctUntilChanged()
+        combine(apps.apps, edits) { installed, edit -> installed?.edited(edit) }.stateIn(scope, SharingStarted.Eagerly, null)
+    }
+
     private val undoStore by lazy {
         jsonStore(this, scope, "before-import.json", BeforeImport.serializer(), BeforeImport())
     }
@@ -62,8 +75,11 @@ class LauncherApp : Application() {
     /** How everything was before the last import. */
     val beforeImport: StateFlow<BeforeImport> by lazy { undoStore.data.stateIn(scope, SharingStarted.Eagerly, BeforeImport()) }
 
-    fun applyImport(settings: Settings, layout: HomeLayout) {
-        scope.launch {
+    /** [iconFiles] are images by file name. */
+    fun applyImport(settings: Settings, layout: HomeLayout, iconFiles: Map<String, ByteArray>) {
+        scope.launch(Dispatchers.IO) {
+            val folder = iconFolder(this@LauncherApp).apply { mkdirs() }
+            iconFiles.forEach { (name, image) -> File(folder, name).writeBytes(image) }
             undoStore.updateData { BeforeImport(settingsStore.data.first(), layoutStore.data.first()) }
             settingsStore.updateData { settings }
             layoutStore.updateData { layout }

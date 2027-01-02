@@ -1,5 +1,6 @@
 package nl.sielcken.launcheroo.nova
 
+import nl.sielcken.launcheroo.apps.ICON_FILE
 import nl.sielcken.launcheroo.home.AppItem
 import nl.sielcken.launcheroo.home.CellArea
 import nl.sielcken.launcheroo.home.DOCK
@@ -23,6 +24,8 @@ class NovaImport(
     /** Names of apps that are not installed here. */
     val missingApps: List<String>,
     val skippedShortcuts: Int,
+    /** Images that the settings refer to, by file name. */
+    val iconFiles: Map<String, ByteArray> = emptyMap(),
 )
 
 /** [installed] has the app ids on this phone, as "package/class#user". */
@@ -38,9 +41,10 @@ private class NovaImporter(
     private val known = installed.toSet()
     private val missing = LinkedHashSet<String>()
     private var skipped = 0
+    private val iconFiles = HashMap<String, ByteArray>()
 
     fun run(): NovaImport {
-        val settings = settings()
+        val settings = withEdits(settings())
         val grids = HomeGrids(GridSize(settings.columns, settings.rows), GridSize(settings.dockIcons, 1))
         val places = backup.items.filter { it.container == NovaItem.DESKTOP || it.container == NovaItem.DOCK_CONTAINER }
         val pages = number("workspace_screen_count", 1..Settings.MAX_PAGES) ?: 1
@@ -59,7 +63,7 @@ private class NovaImporter(
             val apps = appsIn(NovaItem.DRAWER_FOLDERS - folder.id)
             if (apps.isNotEmpty()) layout = layout.add(FolderItem(folder.title, apps), DRAWER, CellArea(0, 0))
         }
-        return NovaImport(settings, layout.withPages(pages).fit(grids), missing.toList(), skipped)
+        return NovaImport(settings, layout.withPages(pages).fit(grids), missing.toList(), skipped, iconFiles)
     }
 
     private fun convert(place: NovaItem): HomeItem? = when (place.type) {
@@ -89,12 +93,30 @@ private class NovaImporter(
     private fun appId(item: NovaItem): String? {
         val component = componentOf(item.intent)
         val found = component?.let {
-            val user = item.profile.takeIf { id -> id >= 0 && "$component#$id" in known } ?: mainUser
-            "$component#$user".takeIf(known::contains)
-                ?: installed.find { id -> id.startsWith(component.substringBefore('/') + "/") && id.endsWith("#$user") }
+            val app = NovaApp(component, item.profile)
+            exactId(app) ?: installed.find { id ->
+                id.startsWith(component.substringBefore('/') + "/") && id.endsWith("#${user(app)}")
+            }
         }
         if (found == null) missing += item.title.ifBlank { component?.substringBefore('/') ?: "?" }
         return found
+    }
+
+    private fun user(app: NovaApp) = app.profile.takeIf { it >= 0 && "${app.component}#$it" in known } ?: mainUser
+
+    private fun exactId(app: NovaApp) = "${app.component}#${user(app)}".takeIf(known::contains)
+
+    private fun withEdits(settings: Settings): Settings {
+        val hidden = backup.hiddenApps.mapNotNull(::exactId).fold(settings) { result, id ->
+            result.edit(id) { it.copy(hidden = true) }
+        }
+        return backup.editedApps.fold(hidden) { result, edit ->
+            val id = exactId(edit.app) ?: return@fold result
+            val file = edit.icon?.let { image ->
+                "${image.contentHashCode().toUInt().toString(16)}.png".also { iconFiles[it] = image }
+            }
+            result.edit(id) { it.copy(name = edit.name?.ifBlank { null } ?: it.name, icon = file?.let(ICON_FILE::plus) ?: it.icon) }
+        }
     }
 
     private fun settings(): Settings {

@@ -3,7 +3,19 @@ package nl.sielcken.launcheroo.nova
 import java.net.URLDecoder
 
 /** The parts of a Nova Launcher backup that Launcheroo can use. */
-class NovaBackup(val settings: Map<String, String>, val items: List<NovaItem>, val drawerFolders: List<NovaDrawerFolder>)
+class NovaBackup(
+    val settings: Map<String, String>,
+    val items: List<NovaItem>,
+    val drawerFolders: List<NovaDrawerFolder>,
+    val hiddenApps: List<NovaApp> = emptyList(),
+    val editedApps: List<NovaEdit> = emptyList(),
+)
+
+/** [component] is "package/class". Nova uses profile -1 for the main user. */
+data class NovaApp(val component: String, val profile: Long)
+
+/** An app with its own name or icon. */
+class NovaEdit(val app: NovaApp, val name: String?, val icon: ByteArray?)
 
 /** A row of Nova's "favorites" table. */
 data class NovaItem(

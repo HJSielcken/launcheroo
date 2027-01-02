@@ -2,11 +2,13 @@ package nl.sielcken.launcheroo.apps
 
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import androidx.core.graphics.createBitmap
+import java.io.File
 import kotlin.math.roundToInt
 
 /** Draws app icons once, at the exact size they are shown. */
@@ -15,17 +17,29 @@ class IconRenderer(
     private val sizePx: Int,
     private val densityDpi: Int,
     private val pack: IconPack?,
+    private val iconFolder: File,
 ) {
     fun render(app: App): Bitmap {
+        val icon = app.edit.icon?.let { chosen(app, it) } ?: standard(app)
+        return draw(packages.getUserBadgedIcon(icon, app.info.user)).also(Bitmap::prepareToDraw)
+    }
+
+    private fun chosen(app: App, icon: String): Drawable? = when {
+        icon == OWN_ICON -> app.info.getIcon(densityDpi)
+        icon.startsWith(ICON_FILE) ->
+            BitmapFactory.decodeFile(File(iconFolder, icon.removePrefix(ICON_FILE)).path)?.let { BitmapDrawable(null, it) }
+        else -> IconPack.image(packages, icon, densityDpi)
+    }
+
+    private fun standard(app: App): Drawable {
         val component = app.info.componentName.flattenToString()
         val fromPack = pack?.iconFor(component, densityDpi)
-        val icon = when {
+        return when {
             fromPack != null -> fromPack
             pack?.restylesOthers == true ->
                 BitmapDrawable(null, pack.restyle(component, draw(app.info.getIcon(densityDpi)), densityDpi))
             else -> app.info.getIcon(densityDpi)
         }
-        return draw(packages.getUserBadgedIcon(icon, app.info.user)).also(Bitmap::prepareToDraw)
     }
 
     private fun draw(icon: Drawable): Bitmap {
