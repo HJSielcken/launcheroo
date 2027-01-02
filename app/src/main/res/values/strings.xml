@@ -30,7 +30,9 @@
     <string name="wallpaper">Wallpaper</string>
     <string name="widget_size">%1$d × %2$d</string>
     <string name="widget_set_up">Set up\n%1$s</string>
-    <string name="no_room">No room</string>
+    <string name="not_installed">Not installed</string>
+    <string name="home_menu">Home screen…</string>
+    <string name="add_page">Add page</string>
     <string name="settings">Settings</string>
     <string name="home_screen">Home</string>
     <string name="columns">Columns</string>
