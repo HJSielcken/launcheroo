@@ -688,7 +688,7 @@ class LauncherActivity : ComponentActivity() {
     private fun openDrawerFolder(id: Long, icon: Rect) {
         val item = launcherApp.layout.value?.get(id)?.item as? FolderItem ?: return
         folder.bringToFront()
-        folder.open(id, item, item.appIds.mapNotNull { apps[it] }, icon, home.boundsOf(home.pager))
+        folder.open(id, item, item.appIds.mapNotNull { apps[it] }, icon, home.boundsOf(home.pager), overDrawer = true)
     }
 
     private var menuLoading: Job? = null

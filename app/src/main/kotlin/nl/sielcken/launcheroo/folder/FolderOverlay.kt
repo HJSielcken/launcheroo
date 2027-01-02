@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -57,7 +58,7 @@ import nl.sielcken.launcheroo.ui.AppCell
 import nl.sielcken.launcheroo.ui.LaunchFromView
 import nl.sielcken.launcheroo.ui.Panel
 import nl.sielcken.launcheroo.ui.LauncherooTheme
-import nl.sielcken.launcheroo.ui.PanelColor
+import nl.sielcken.launcheroo.ui.RaisedColor
 import nl.sielcken.launcheroo.ui.panelChanged
 
 /** An open folder: a small window that grows out of its icon. */
@@ -93,7 +94,8 @@ class FolderOverlay(
     }
 
     /** Opens at [icon], staying inside [area]. Both are in this view's coordinates. */
-    fun open(id: Long, item: FolderItem, folderApps: List<App>, icon: Rect, area: Rect) {
+    fun open(id: Long, item: FolderItem, folderApps: List<App>, icon: Rect, area: Rect, overDrawer: Boolean = false) {
+        this.overDrawer = overDrawer
         folderId = id
         folder = item
         apps = folderApps
@@ -121,7 +123,15 @@ class FolderOverlay(
         visibility = VISIBLE
         panelChanged()
         compose.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(OPEN_MS)
-            .setInterpolator(GROW).setUpdateListener { onDim(compose.alpha) }.withEndAction(null)
+            .setInterpolator(GROW).setUpdateListener { dim(compose.alpha) }.withEndAction(null)
+    }
+
+    /** The drawer covers what normally gets darker behind a folder. */
+    private var overDrawer = false
+
+    private fun dim(amount: Float) {
+        setBackgroundColor(Color.Black.copy(alpha = if (overDrawer) DRAWER_DIM * amount else 0f).toArgb())
+        onDim(if (overDrawer) 0f else amount)
     }
 
     fun close(animate: Boolean = true) {
@@ -135,7 +145,7 @@ class FolderOverlay(
                 .withEndAction { visibility = INVISIBLE }
         } else {
             visibility = INVISIBLE
-            onDim(0f)
+            dim(0f)
         }
     }
 
@@ -192,7 +202,7 @@ class FolderOverlay(
                 Modifier
                     .offset { IntOffset(window.bounds.left, window.bounds.top) }
                     .then(size)
-                    .background(PanelColor, RoundedCornerShape(24.dp))
+                    .background(RaisedColor, RoundedCornerShape(24.dp))
                     .clickable(remember { MutableInteractionSource() }, indication = null) {}
                     .padding(top = PADDING.dp)
                     .testTag("folder"),
@@ -247,6 +257,7 @@ class FolderOverlay(
         const val TITLE_HEIGHT = 40
         const val MARGIN = 8
         const val ICON_TOP = 4
+        const val DRAWER_DIM = 0.5f
         const val OPEN_MS = 280L
         const val CLOSE_MS = 200L
         val GROW = PathInterpolator(0.2f, 0.6f, 0.1f, 1f)
