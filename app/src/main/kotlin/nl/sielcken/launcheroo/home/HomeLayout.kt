@@ -99,6 +99,13 @@ data class HomeLayout(
         return null
     }
 
+    /** Adds [item] in the first place with room for it, on a new last page when there is none. */
+    fun addWhereFree(item: HomeItem, width: Int, height: Int, startPage: Int, grids: HomeGrids): HomeLayout {
+        val roomy = if (firstFree(width, height, startPage, grids) != null) this else copy(pages = pages + 1)
+        val (page, area) = roomy.firstFree(width, height, startPage, grids) ?: return this
+        return roomy.add(item, page, area)
+    }
+
     /** Makes everything fit: items outside the grids or on top of another one move to the first free place, on new pages if needed. */
     fun fit(grids: HomeGrids): HomeLayout {
         fun size(placed: PlacedItem) = placed.area.copy(
