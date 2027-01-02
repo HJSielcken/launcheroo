@@ -24,6 +24,9 @@ data class LaunchHistory(
         return copy(picks = kept.takeLast(MAX_PICKS).toMap())
     }
 
+    /** 0 when it was never opened. */
+    fun lastLaunch(appId: String): Long = records[appId]?.lastLaunch ?: 0
+
     fun score(appId: String, now: Long): Double {
         val record = records[appId] ?: return 0.0
         val age = (now - record.lastLaunch).coerceAtLeast(0)

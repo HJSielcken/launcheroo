@@ -18,7 +18,7 @@ fun appsForTab(
     val byPlace = compareBy<App> { places[it.id] ?: Int.MAX_VALUE }
     return when (tab) {
         SearchTab.FREQUENT -> apps.sortedWith(compareByDescending<App> { history.score(it.id, now) }.then(byPlace))
-        SearchTab.RECENT -> apps.sortedWith(compareByDescending<App> { history.records[it.id]?.lastLaunch ?: 0 }.then(byPlace))
+        SearchTab.RECENT -> apps.sortedWith(compareByDescending<App> { history.lastLaunch(it.id) }.then(byPlace))
         SearchTab.NEW -> apps.sortedByDescending { it.updatedAt }
     }.take(count)
 }
