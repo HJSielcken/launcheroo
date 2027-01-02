@@ -18,7 +18,12 @@ fun normalizeForSearch(text: String): String =
  * starts with it, then names that contain it. [weight] breaks ties, highest first. An item that
  * [isPick] accepts goes before all others.
  */
-fun <T : Searchable> searchApps(apps: List<T>, query: String, isPick: (T) -> Boolean = { false }, weight: (T) -> Double): List<T> {
+fun <T : Searchable> searchApps(
+    apps: List<T>,
+    query: String,
+    weight: (T) -> Double,
+    isPick: (T) -> Boolean = { false },
+): List<T> {
     val text = normalizeForSearch(query)
     if (text.isEmpty()) return emptyList()
     return apps

@@ -30,6 +30,12 @@ class AppSearchTest {
     }
 
     @Test
+    fun `the app picked before comes first`() {
+        val items = listOf(Item("Maps", 5.0), Item("Bitmaps"))
+        assertEquals("Bitmaps", searchApps(items, "map", Item::weight) { it.label == "Bitmaps" }.first().label)
+    }
+
+    @Test
     fun `case and accents do not matter`() {
         assertEquals(listOf("Café Één"), search("CAFE een", Item("Café Één")))
     }

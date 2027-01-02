@@ -146,7 +146,7 @@ class SearchOverlay(
             if (query.isBlank()) appsForTab(tab, all, history, now, TAB_APPS)
             else {
                 val picked = history.picks[normalizeForSearch(query)]
-                searchApps(all, query, isPick = { it.id == picked }) { history.score(it.id, now) }
+                searchApps(all, query, { history.score(it.id, now) }, isPick = { it.id == picked })
             }
         }
         val view = LocalView.current
