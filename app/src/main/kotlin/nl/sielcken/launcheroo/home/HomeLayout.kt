@@ -66,6 +66,19 @@ data class HomeLayout(
     private fun feedFrom(first: Long?) = items.filter { it.page == FEED }
         .sortedWith(compareBy({ it.area.y }, { it.id != first }, { it.area.x }))
 
+    /** Every app the user gave a place: the dock first, then the home pages from top to bottom. */
+    val placedApps: List<String>
+        get() = items.filter { it.page != DRAWER }
+            .sortedWith(compareBy({ it.page }, { it.area.y }, { it.area.x }))
+            .flatMap { placed ->
+                when (val item = placed.item) {
+                    is AppItem -> listOf(item.appId)
+                    is FolderItem -> item.appIds
+                    is WidgetItem -> emptyList()
+                }
+            }
+            .distinct()
+
     operator fun get(id: Long): PlacedItem? = items.find { it.id == id }
 
     fun isFree(page: Int, area: CellArea, grids: HomeGrids, ignoring: Long? = null) =

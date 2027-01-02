@@ -15,6 +15,13 @@ class LaunchHistoryTest {
     }
 
     @Test
+    fun `opened apps sort before apps that were never opened`() {
+        val history = LaunchHistory().afterLaunch("a", 1000).afterLaunch("b", 2000)
+        val sorted = listOf("never", "a", "b").sortedWith(compareByDescending { history.lastLaunch(it) })
+        assertEquals(listOf("b", "a", "never"), sorted)
+    }
+
+    @Test
     fun `a launch counts half after a week`() {
         assertEquals(0.5, LaunchHistory().afterLaunch("a", 0).score("a", 7 * day), 0.001)
     }

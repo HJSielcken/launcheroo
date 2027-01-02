@@ -124,7 +124,7 @@ class LauncherActivity : ComponentActivity() {
     }
     private val search by lazy {
         SearchOverlay(
-            this, launcherApp.shownApps, launcherApp.history, icons,
+            this, launcherApp.shownApps, launcherApp.history, launcherApp.layout, icons,
             ::launchApp, launcherApp::recordPick, ::pickUpApp, if (hasStore()) ::searchStore else null,
         ).also(content::addView)
     }
@@ -838,14 +838,19 @@ class LauncherActivity : ComponentActivity() {
 
     private fun storeIntent(query: String): Intent {
         val uri = Uri.Builder().scheme("market").authority("search").appendQueryParameter("q", query).build()
-        return Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Other stores can answer too. Going straight to the Play Store avoids a question.
+        val play = Intent(intent).setPackage(PLAY_STORE)
+        return if (play.resolveActivity(packageManager) != null) play else intent
     }
 
     private fun hasStore() = storeIntent("").resolveActivity(packageManager) != null
 
     private fun searchStore(query: String) {
+        // Without a text, open the store itself instead of an empty search.
+        val front = if (query.isBlank()) packageManager.getLaunchIntentForPackage(PLAY_STORE) else null
         try {
-            startActivity(storeIntent(query))
+            startActivity(front ?: storeIntent(query))
         } catch (e: ActivityNotFoundException) {
             Log.w(TAG, "No app store is installed", e)
         }
@@ -892,5 +897,6 @@ class LauncherActivity : ComponentActivity() {
 
     private companion object {
         const val TAG = "Launcheroo"
+        const val PLAY_STORE = "com.android.vending"
     }
 }

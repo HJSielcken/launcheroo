@@ -131,6 +131,18 @@ class HomeScreenTest {
     }
 
     @Test
+    fun searchShowsATabOfAppsUntilSomethingIsTyped() {
+        swipeUp(fromY = device.displayHeight / 2)
+        val field = device.wait(Until.findObject(By.res("search_field")), 5_000)
+        for (tab in listOf("RECENT", "NEW/UPDATED", "FREQUENT")) {
+            device.wait(Until.findObject(By.text(tab)), 5_000).click()
+            assertNotNull(device.wait(Until.findObject(By.res("search_results").hasChild(By.clickable(true))), 5_000), "$tab is empty")
+        }
+        field.text = "se"
+        assertTrue(device.wait(Until.gone(By.text("FREQUENT")), 5_000), "The tabs did not make room for the results")
+    }
+
+    @Test
     fun swipingUpOnTheDockOpensTheDrawer() {
         swipeUp(fromY = dockCenterY())
         assertNotNull(device.wait(Until.findObject(By.res("drawer_apps")), 5_000), "The drawer did not open")
