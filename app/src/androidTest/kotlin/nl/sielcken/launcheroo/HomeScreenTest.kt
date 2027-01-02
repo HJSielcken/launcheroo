@@ -164,6 +164,13 @@ class HomeScreenTest {
         assertTab("NEW/UPDATED")
         device.swipe(left, belowPanel, right, belowPanel, 10)
         assertTab("RECENT")
+        device.findObject(By.res("search_field")).text = "se"
+        assertTrue(device.wait(Until.gone(By.text("RECENT")), 5_000), "The tabs are still there")
+        device.swipe(right, belowPanel, left, belowPanel, 10)
+        device.waitForIdle()
+        assertNotNull(device.findObject(By.res("search_field")), "A swipe closed search")
+        device.click(device.displayWidth / 2, belowPanel)
+        assertTrue(device.wait(Until.gone(By.res("search_field")), 5_000), "A tap next to the panel did not close search")
     }
 
     private fun assertTab(name: String) {

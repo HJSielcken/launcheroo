@@ -14,6 +14,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.stopScroll
@@ -43,6 +45,7 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +64,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
@@ -195,7 +202,7 @@ class SearchOverlay(
                 .fillMaxSize()
                 .background(if (covering) PanelColor else Color.Transparent)
                 .then(tabSwipes(enabled = query.isBlank()))
-                .clickable(remember { MutableInteractionSource() }, indication = null) { close() }
+                .pointerInput(Unit) { closeOnTap() }
                 .statusBarsPadding()
                 .imePadding()
                 .semantics { testTagsAsResourceId = true },
@@ -229,8 +236,14 @@ class SearchOverlay(
                 ) {
                     if (query.isBlank()) {
                         Tabs()
-                        // Swipes are handled for the whole screen, so the pager does not need its own.
-                        HorizontalPager(tabs, Modifier.weight(1f, fill = false), userScrollEnabled = false) { page ->
+                        // The next tab is made ready after opening, so the first swipe is smooth.
+                        val opened by remember { derivedStateOf { unrolled.value == 1f } }
+                        HorizontalPager(
+                            tabs,
+                            Modifier.weight(1f, fill = false),
+                            beyondViewportPageCount = if (opened) 1 else 0,
+                            userScrollEnabled = false, // Swipes are handled for the whole screen.
+                        ) { page ->
                             val shown = remember(apps, history, layout, now, page) {
                                 val visible = apps.orEmpty().filterNot { it.edit.hidden }
                                 val placed = layout?.placedApps.orEmpty()
@@ -265,7 +278,7 @@ class SearchOverlay(
     private fun tabSwipes(enabled: Boolean): Modifier {
         val flingVelocity = with(LocalDensity.current) { HomePager.FLING_DP_PER_SECOND.dp.toPx() }
         var startPage by remember { mutableIntStateOf(0) }
-        return Modifier.draggable(
+        return Modifier.pointerInput(Unit) { ignoreTapsWhileSliding() }.draggable(
             state = rememberDraggableState { tabs.dispatchRawDelta(-it) },
             orientation = Orientation.Horizontal,
             enabled = enabled,
@@ -279,6 +292,27 @@ class SearchOverlay(
                 settleOn(pageAfterSwipe(scrolled, width, startPage, velocity, flingVelocity, tabs.pageCount))
             },
         )
+    }
+
+    /** Touching a tab that still slides is meant for the tab, not for the app that happens to pass by. */
+    private suspend fun PointerInputScope.ignoreTapsWhileSliding() = awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        // The very end of a slide is too slow to see, and should not swallow a tap.
+        if (tabs.isScrollInProgress && abs(tabs.currentPageOffsetFraction) > 0.02f) down.consume()
+    }
+
+    /** Unlike a click, this does not count a finger that moved. */
+    private suspend fun PointerInputScope.closeOnTap() = awaitEachGesture {
+        val down = awaitFirstDown()
+        while (true) {
+            val finger = awaitPointerEvent().changes.find { it.id == down.id } ?: break
+            if (finger.isConsumed || (finger.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+            if (finger.changedToUp()) {
+                finger.consume()
+                close()
+                break
+            }
+        }
     }
 
     private suspend fun settleOn(page: Int) =
