@@ -126,7 +126,12 @@ class HomeScreenTest {
     fun aSettingIsFoundDespiteATypo() {
         longPress(Rect(device.displayWidth / 2, device.displayHeight / 4, device.displayWidth / 2, device.displayHeight / 4))
         device.wait(Until.findObject(By.text("Settings")), 5_000).click()
-        device.wait(Until.findObject(By.res("settings_search")), 5_000).text = "gestre"
+        val field = device.wait(Until.findObject(By.res("settings_search")), 5_000)
+        field.click()
+        waitUntil("the keyboard is showing") {
+            activity.window.decorView.rootWindowInsets.isVisible(WindowInsets.Type.ime())
+        }
+        field.text = "gestre"
         assertNotNull(device.wait(Until.findObject(By.text("Swipe down")), 5_000), "The setting was not found")
         assertTrue(device.wait(Until.gone(By.text("Icon pack")), 5_000), "Other settings are still listed")
         device.pressBack() // Hides the keyboard.
