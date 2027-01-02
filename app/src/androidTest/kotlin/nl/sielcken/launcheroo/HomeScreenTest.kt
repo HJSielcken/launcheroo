@@ -112,6 +112,38 @@ class HomeScreenTest {
         assertTrue(opened, "The notification panel did not open")
     }
 
+    @Test
+    fun aRemovedAppCanBePutBack() {
+        val before = onMain { firstPage.childCount }
+        longPress(Rect().also { firstPage.getChildAt(0).getBoundsOnScreenCompat(it) })
+        device.wait(Until.findObject(By.text("Remove")), 5_000).click()
+        waitUntil("the app is gone") { firstPage.childCount == before - 1 }
+        device.wait(Until.findObject(By.text("Undo")), 5_000).click()
+        waitUntil("the app is back") { firstPage.childCount == before }
+    }
+
+    @Test
+    fun aSettingIsFoundDespiteATypo() {
+        longPress(Rect(device.displayWidth / 2, device.displayHeight / 4, device.displayWidth / 2, device.displayHeight / 4))
+        device.wait(Until.findObject(By.text("Settings")), 5_000).click()
+        device.wait(Until.findObject(By.res("settings_search")), 5_000).text = "gestre"
+        assertNotNull(device.wait(Until.findObject(By.text("Swipe down")), 5_000), "The setting was not found")
+        assertTrue(device.wait(Until.gone(By.text("Icon pack")), 5_000), "Other settings are still listed")
+        device.pressBack() // Hides the keyboard.
+        device.pressBack()
+        assertNotNull(device.wait(Until.findObject(By.text("Icon pack")), 5_000), "Back did not clear the search")
+    }
+
+    private fun longPress(place: Rect) {
+        device.swipe(place.centerX(), place.centerY(), place.centerX(), place.centerY(), 200)
+    }
+
+    private fun <T : Any> onMain(read: () -> T): T {
+        lateinit var value: T
+        instrumentation.runOnMainSync { value = read() }
+        return value
+    }
+
     private fun swipeUp(fromY: Int) {
         val x = device.displayWidth / 2
         device.swipe(x, fromY, x, device.displayHeight / 6, 10)
