@@ -18,6 +18,7 @@ fun pageAfterSwipe(
     velocityX: Float,
     flingVelocity: Float,
     pageCount: Int,
+    firstPage: Int = 0,
 ): Int {
     if (pageWidth <= 0) return startPage
     val target = when {
@@ -28,5 +29,5 @@ fun pageAfterSwipe(
         velocityX < 0 -> startPage + 1
         else -> startPage - 1
     }
-    return target.coerceIn(0, pageCount - 1)
+    return target.coerceIn(firstPage, pageCount - 1)
 }

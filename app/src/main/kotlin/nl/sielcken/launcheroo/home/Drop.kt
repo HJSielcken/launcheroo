@@ -19,6 +19,12 @@ sealed interface DropTarget {
 
     data class Free(override val page: Int, override val area: CellArea) : DropTarget
     data class Folder(override val page: Int, override val area: CellArea, val onto: Long) : DropTarget
+
+    /** In the feed, above the widget [before] or at the end. [area] is where it lands. */
+    data class Feed(override val area: CellArea, val before: Long?) : DropTarget {
+        override val page get() = FEED
+    }
+
     data class Swap(override val page: Int, override val area: CellArea, val with: Long) : DropTarget
 }
 
@@ -29,9 +35,11 @@ private const val FOLDER_RADIUS = 0.3f
 fun dropTarget(layout: HomeLayout, grids: HomeGrids, source: DragSource, point: DragPoint): DropTarget? {
     val grid = grids.of(point.page)
     val moving = (source as? DragSource.OnHome)?.let { layout[it.id] ?: return null }
+    if (point.page == FEED) return moving?.takeIf { it.item is WidgetItem }?.let { feedTarget(layout, grid, it, point) }
     if (moving?.item is WidgetItem) {
         if (point.page == DOCK) return null
-        val size = moving.area
+        // A widget from the feed can be higher than a page.
+        val size = moving.area.copy(height = moving.area.height.coerceAtMost(grid.unitsY))
         val area = size.copy(
             x = (point.x * UNITS_PER_CELL - size.width / 2f).roundToInt().coerceIn(0, maxOf(0, grid.unitsX - size.width)),
             y = (point.y * UNITS_PER_CELL - size.height / 2f).roundToInt().coerceIn(0, maxOf(0, grid.unitsY - size.height)),
@@ -56,6 +64,16 @@ fun dropTarget(layout: HomeLayout, grids: HomeGrids, source: DragSource, point: 
     }
 }
 
+private fun feedTarget(layout: HomeLayout, grid: GridSize, moving: PlacedItem, point: DragPoint): DropTarget {
+    val width = moving.area.width
+    val x = (point.x * UNITS_PER_CELL - width / 2f).roundToInt().coerceIn(0, maxOf(0, grid.unitsX - width))
+    val before = layout.feed.find {
+        it.id != moving.id && it.area.y + it.area.height / 2f > point.y * UNITS_PER_CELL
+    }?.id
+    val landed = layout.moveInFeed(moving.id, moving.area.copy(x = x), before)[moving.id]
+    return DropTarget.Feed(landed!!.area, before)
+}
+
 fun HomeLayout.drop(source: DragSource, target: DropTarget, newFolderName: String): HomeLayout {
     val appId = when (source) {
         is DragSource.InFolder -> source.appId
@@ -69,6 +87,7 @@ fun HomeLayout.drop(source: DragSource, target: DropTarget, newFolderName: Strin
             is DragSource.InFolder ->
                 add(AppItem(source.appId), target.page, target.area).removeFromFolder(source.folderId, source.appId)
         }
+        is DropTarget.Feed -> if (source is DragSource.OnHome) moveInFeed(source.id, target.area, target.before) else this
         is DropTarget.Swap -> if (source is DragSource.OnHome) swap(source.id, target.with) else this
         is DropTarget.Folder -> when {
             appId == null || (source as? DragSource.InFolder)?.folderId == target.onto -> this

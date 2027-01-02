@@ -16,6 +16,7 @@ It has no ads, no tracking and no internet permission.
 
 - Home pages and a dock without padding, with folders
 - Widgets that fill their cells
+- A scrollable feed of widgets, left of the first page
 - App search with the keyboard ready, forgiving typos and learning your picks
 - App drawer with folders, and apps you can hide
 - Your own name and icon for every app
@@ -29,6 +30,7 @@ It has no ads, no tracking and no internet permission.
 | Swipe up | App search |
 | Swipe up on the dock | App drawer |
 | Swipe down | Notifications |
+| Swipe right on the first page | Widget feed |
 | Long press | Menu |
 
 ## Build

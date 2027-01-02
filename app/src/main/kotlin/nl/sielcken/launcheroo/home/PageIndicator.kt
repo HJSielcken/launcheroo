@@ -27,7 +27,8 @@ class PageIndicator(context: Context) : View(context) {
         val page = position.roundToInt() + 1
         if (page != spokenPage) {
             spokenPage = page
-            contentDescription = resources.getString(R.string.page_of, page, pageCount)
+            contentDescription = if (page < 1) resources.getString(R.string.feed)
+            else resources.getString(R.string.page_of, page, pageCount)
         }
         animate().alpha(0f).setStartDelay(FADE_DELAY_MS).setDuration(FADE_MS)
         invalidate()
