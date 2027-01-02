@@ -15,14 +15,15 @@ fun normalizeForSearch(text: String): String =
 
 /**
  * Items matching [query], best first: names that start with it, then names with a later word that
- * starts with it, then names that contain it. [weight] breaks ties, highest first.
+ * starts with it, then names that contain it. [weight] breaks ties, highest first. An item that
+ * [isPick] accepts goes before all others.
  */
-fun <T : Searchable> searchApps(apps: List<T>, query: String, weight: (T) -> Double): List<T> {
+fun <T : Searchable> searchApps(apps: List<T>, query: String, isPick: (T) -> Boolean = { false }, weight: (T) -> Double): List<T> {
     val text = normalizeForSearch(query)
     if (text.isEmpty()) return emptyList()
     return apps
         .mapNotNull { app -> matchRank(app.searchText, text)?.let { app to it } }
-        .sortedWith(compareBy<Pair<T, Int>> { it.second }.thenByDescending { weight(it.first) })
+        .sortedWith(compareBy<Pair<T, Int>> { !isPick(it.first) }.thenBy { it.second }.thenByDescending { weight(it.first) })
         .map { it.first }
 }
 

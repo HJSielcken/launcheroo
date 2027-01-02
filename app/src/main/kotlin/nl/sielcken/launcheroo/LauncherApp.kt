@@ -79,6 +79,10 @@ class LauncherApp : Application() {
         }
     }
 
+    fun recordPick(query: String, app: App) {
+        scope.launch { historyStore.updateData { it.afterPick(query, app.id) } }
+    }
+
     fun recordLaunch(app: App) {
         scope.launch { historyStore.updateData { it.afterLaunch(app.id, System.currentTimeMillis()) } }
     }

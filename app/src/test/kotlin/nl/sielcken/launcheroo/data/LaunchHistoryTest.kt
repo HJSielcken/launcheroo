@@ -20,6 +20,13 @@ class LaunchHistoryTest {
     }
 
     @Test
+    fun `a pick is remembered for every letter typed, until another app is picked`() {
+        val history = LaunchHistory().afterPick("map", "maps").afterPick("ma", "mail")
+        assertEquals(mapOf("map" to "maps", "m" to "mail", "ma" to "mail"), history.picks)
+        assertEquals(history.picks, history.afterLaunch("maps", 0).picks)
+    }
+
+    @Test
     fun `a new habit overtakes an old one`() {
         var history = LaunchHistory()
         repeat(10) { history = history.afterLaunch("old", 0) }

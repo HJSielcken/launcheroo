@@ -120,7 +120,8 @@ class LauncherActivity : ComponentActivity() {
     }
     private val search by lazy {
         SearchOverlay(
-            this, launcherApp.apps.apps, launcherApp.history, icons, ::launchApp, ::pickUpApp, ::searchStore,
+            this, launcherApp.apps.apps, launcherApp.history, icons,
+            ::launchApp, launcherApp::recordPick, ::pickUpApp, ::searchStore,
         ).also(content::addView)
     }
     private val folder by lazy {

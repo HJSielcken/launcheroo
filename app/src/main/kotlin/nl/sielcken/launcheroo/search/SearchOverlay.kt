@@ -66,6 +66,7 @@ import kotlinx.coroutines.flow.StateFlow
 import nl.sielcken.launcheroo.R
 import nl.sielcken.launcheroo.apps.App
 import nl.sielcken.launcheroo.apps.IconStore
+import nl.sielcken.launcheroo.apps.normalizeForSearch
 import nl.sielcken.launcheroo.apps.searchApps
 import nl.sielcken.launcheroo.data.LaunchHistory
 import nl.sielcken.launcheroo.ui.AccentColor
@@ -85,6 +86,7 @@ class SearchOverlay(
     private val historyFlow: StateFlow<LaunchHistory>,
     private val icons: IconStore,
     private val onLaunch: LaunchFromView,
+    private val onPick: (query: String, App) -> Unit,
     private val onLongPress: (App) -> Unit,
     private val onSearchStore: (String) -> Unit,
 ) : FrameLayout(context) {
@@ -142,9 +144,16 @@ class SearchOverlay(
         val shown = remember(apps, history, query, tab, now) {
             val all = apps.orEmpty()
             if (query.isBlank()) appsForTab(tab, all, history, now, TAB_APPS)
-            else searchApps(all, query) { history.score(it.id, now) }
+            else {
+                val picked = history.picks[normalizeForSearch(query)]
+                searchApps(all, query, isPick = { it.id == picked }) { history.score(it.id, now) }
+            }
         }
         val view = LocalView.current
+        val launch: LaunchFromView = { app, from, icon ->
+            if (query.isNotBlank()) onPick(normalizeForSearch(query), app)
+            onLaunch(app, from, icon)
+        }
 
         Box(
             Modifier
@@ -165,7 +174,7 @@ class SearchOverlay(
             ) {
                 SearchField(onGo = {
                     shown.firstOrNull()?.takeIf { query.isNotBlank() }?.let {
-                        onLaunch(it, view, android.graphics.Rect(0, 0, view.width, view.height))
+                        launch(it, view, android.graphics.Rect(0, 0, view.width, view.height))
                     }
                 })
                 // The field is there at once; everything below it rolls out.
@@ -195,7 +204,7 @@ class SearchOverlay(
                         modifier = Modifier.weight(1f, fill = false).testTag("search_results"),
                     ) {
                         items(shown, key = { it.id }) { app ->
-                            AppCell(app, icons, onLaunch, onLongPress, Modifier.height(99.dp), labelLines = 2)
+                            AppCell(app, icons, launch, onLongPress, Modifier.height(99.dp), labelLines = 2)
                         }
                     }
                 }
