@@ -164,9 +164,9 @@ class HomePager(context: Context, private val feed: View, private val onScrolled
         scrollTo(currentPage * w, 0)
     }
 
-    private companion object {
-        const val FEED_PAGE = -1
-        const val NEARLY_SETTLED = 0.1f
+    companion object {
+        private const val FEED_PAGE = -1
+        private const val NEARLY_SETTLED = 0.1f
         const val SETTLE_MS = 560
         const val FLING_DP_PER_SECOND = 550f
     }

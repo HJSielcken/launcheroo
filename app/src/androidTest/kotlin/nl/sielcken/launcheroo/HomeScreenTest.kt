@@ -143,6 +143,35 @@ class HomeScreenTest {
     }
 
     @Test
+    fun swipingAnywhereInSearchChangesTheTab() {
+        swipeUp(fromY = device.displayHeight / 2)
+        assertNotNull(device.wait(Until.findObject(By.res("search_field")), 5_000), "Search did not open")
+        val left = device.displayWidth / 5
+        val right = device.displayWidth * 4 / 5
+        val onApps = device.wait(Until.findObject(By.res("search_results")), 5_000).visibleCenter.y
+        val belowPanel = device.displayHeight / 2
+        assertTab("FREQUENT")
+        device.swipe(right, onApps, left, onApps, 10)
+        assertTab("RECENT")
+        device.swipe(right, belowPanel, left, belowPanel, 10)
+        assertTab("NEW/UPDATED")
+        device.swipe(left, belowPanel, right, belowPanel, 10)
+        assertTab("RECENT")
+        device.findObject(By.res("search_field")).text = "se"
+        assertTrue(device.wait(Until.gone(By.text("RECENT")), 5_000), "The tabs are still there")
+        device.swipe(right, belowPanel, left, belowPanel, 10)
+        device.waitForIdle()
+        assertNotNull(device.findObject(By.res("search_field")), "A swipe closed search")
+        device.click(device.displayWidth / 2, belowPanel)
+        assertTrue(device.wait(Until.gone(By.res("search_field")), 5_000), "A tap next to the panel did not close search")
+    }
+
+    private fun assertTab(name: String) {
+        val tab = By.selected(true).hasDescendant(By.text(name))
+        assertTrue(device.wait(Until.hasObject(tab), 5_000), "$name is not the selected tab")
+    }
+
+    @Test
     fun swipingUpOnTheDockOpensTheDrawer() {
         swipeUp(fromY = dockCenterY())
         assertNotNull(device.wait(Until.findObject(By.res("drawer_apps")), 5_000), "The drawer did not open")
