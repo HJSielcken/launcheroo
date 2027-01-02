@@ -4,6 +4,24 @@ A minimal, fast Android launcher for Android 17 and newer.
 
 It has no ads, no tracking and no internet permission.
 
+## Features
+
+- Home pages and a dock without padding, with folders
+- Widgets that fill their cells
+- App search with the keyboard ready, forgiving typos and learning your picks
+- App drawer with folders
+- Swipe gestures
+- Icon packs, icon size and grid size, with a live preview
+- Searchable settings
+- Import of Nova Launcher backups
+
+| Gesture | Opens |
+| --- | --- |
+| Swipe up | App search |
+| Swipe up on the dock | All apps |
+| Swipe down | Notifications |
+| Long press | Menu |
+
 ## Build
 
 Needs JDK 21 and the Android 17 (API 37) SDK.
