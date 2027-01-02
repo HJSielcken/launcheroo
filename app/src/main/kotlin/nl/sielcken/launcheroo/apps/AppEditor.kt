@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -161,7 +162,7 @@ class AppEditor(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            LazyVerticalGrid(GridCells.Adaptive(64.dp), Modifier.padding(top = 8.dp).height(280.dp)) {
+            LazyVerticalGrid(GridCells.Adaptive(64.dp), Modifier.padding(top = 8.dp).then(if (pack == null) Modifier.heightIn(max = 280.dp) else Modifier.height(280.dp))) {
                 items(choices, key = { it }) { choice ->
                     val label = if (choice == OWN_ICON) stringResource(R.string.own_icons)
                     else choice.substringAfter('/').replace('_', ' ')

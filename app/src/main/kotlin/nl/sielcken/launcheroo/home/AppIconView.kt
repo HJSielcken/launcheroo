@@ -32,6 +32,7 @@ class AppIconView(
             setShadowLayer(dp(2f), 0f, dp(1f), 0xB0000000.toInt())
         }
     }
+    private val fullTextSize = labelPaint?.textSize ?: 0f
     private var shownLabel = label
     private val labelGap = dp(2f)
 
@@ -53,6 +54,11 @@ class AppIconView(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         val paint = labelPaint ?: return
+        // With large text, the name shrinks until it fits below the icon.
+        paint.textSize = fullTextSize
+        val room = h - icon.height - labelGap
+        val needed = paint.fontMetrics.run { descent - ascent }
+        if (needed > room) paint.textSize = (fullTextSize * room / needed).coerceAtLeast(dp(SMALLEST_LABEL_DP))
         shownLabel = TextUtils.ellipsize(label, paint, w - dp(4f), TextUtils.TruncateAt.END)
     }
 
@@ -71,4 +77,8 @@ class AppIconView(
     }
 
     private fun dp(value: Float) = value * resources.displayMetrics.density
+
+    private companion object {
+        const val SMALLEST_LABEL_DP = 10f
+    }
 }

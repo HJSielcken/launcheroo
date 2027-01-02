@@ -616,9 +616,12 @@ class LauncherActivity : ComponentActivity() {
                 }
                 is DragSource.NewApp -> {
                     item(R.string.add_to_home) { addToHome(source.appId) }
-                    drawerFolderMenu(source.appId)
-                    if (app?.edit?.hidden == true) item(R.string.show_app) { setHidden(source.appId, false) }
-                    else item(R.string.hide_app) { hideWithUndo(source.appId) }
+                    if (app?.edit?.hidden == true) {
+                        item(R.string.show_app) { setHidden(source.appId, false) }
+                    } else {
+                        drawerFolderMenu(source.appId)
+                        item(R.string.hide_app) { hideWithUndo(source.appId) }
+                    }
                 }
             }
             if (app != null) {
