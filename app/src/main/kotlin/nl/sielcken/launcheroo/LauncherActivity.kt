@@ -426,9 +426,11 @@ class LauncherActivity : ComponentActivity() {
 
         override fun onMenu(source: DragSource) = showMenu(source)
 
-        override fun onPageNeeded() = launcherApp.updateLayout { current ->
-            val lastIsUsed = current.items.any { it.page == current.pages - 1 }
-            if (lastIsUsed) current.copy(pages = current.pages + 1) else current
+        override fun onPageNeeded(): Boolean {
+            fun HomeLayout.lastIsUsed() = items.any { it.page == pages - 1 }
+            launcherApp.updateLayout { if (it.lastIsUsed()) it.copy(pages = it.pages + 1) else it }
+            // The new page can be saved already, but not on screen yet.
+            return layout.lastIsUsed() || layout.pages > home.pager.pageCount
         }
     }
 
@@ -457,7 +459,10 @@ class LauncherActivity : ComponentActivity() {
         overview.open(up = withWidgets)
     }
 
-    private fun openWallpapers() = startActivity(Intent(Intent.ACTION_SET_WALLPAPER))
+    private fun openWallpapers() {
+        overview.close()
+        startActivity(Intent(Intent.ACTION_SET_WALLPAPER))
+    }
 
     private fun addToHome(appId: String) {
         val startPage = home.pager.currentPage.coerceAtLeast(0)
@@ -500,7 +505,8 @@ class LauncherActivity : ComponentActivity() {
 
     /** Sets up a widget that has a place on home but is not connected to its app yet. */
     private fun setUpWidget(id: Long, widget: WidgetItem) {
-        val info = widgets.find(widget.provider) ?: return
+        val info = widgets.find(widget.provider)
+            ?: return Toast.makeText(this, R.string.not_installed, Toast.LENGTH_SHORT).show()
         widgets.setUp(info) { ready -> launcherApp.updateLayout { it.replace(id, ready) } }
     }
 
@@ -666,7 +672,7 @@ class LauncherActivity : ComponentActivity() {
             is DragSource.NewApp -> apps[source.appId]
             is DragSource.InFolder -> apps[source.appId]
         }
-        // A widget can fill the whole page, which leaves no room for a menu next to it.
+        // A widget can fill the whole page, or be partly off screen in the feed.
         val onHome = placed?.takeIf { it.item !is WidgetItem }?.let { home.viewOf(it.id) }?.let(home::boundsOf)
         showPopup(onHome ?: aroundFinger()) {
             if (app != null) shortcuts(app)

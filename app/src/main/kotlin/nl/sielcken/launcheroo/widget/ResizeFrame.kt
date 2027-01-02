@@ -8,11 +8,13 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import nl.sielcken.launcheroo.home.CellArea
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-/** A frame with handles on the [edges] of a widget. Touching outside it finishes resizing. */
+/** A frame with handles on the [edges] of a widget. Touching outside it, or tapping inside it, finishes resizing. */
 @SuppressLint("ViewConstructor")
 class ResizeFrame(
     context: Context,
@@ -30,6 +32,7 @@ class ResizeFrame(
     private val onDone: () -> Unit,
 ) : View(context) {
 
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val density = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFFFFFFF.toInt()
@@ -93,6 +96,10 @@ class ResizeFrame(
                 }
                 if (edge == null && !bounds.contains(event.x, event.y)) onDone()
             }
+
+            // A widget can fill the whole page, which leaves nothing outside it to touch.
+            MotionEvent.ACTION_UP ->
+                if (edge == null && hypot(event.x - downX, event.y - downY) < touchSlop) onDone()
 
             MotionEvent.ACTION_MOVE -> {
                 val edge = edge ?: return true

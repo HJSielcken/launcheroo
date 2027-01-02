@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.os.UserManager
+import android.util.DisplayMetrics
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -131,7 +133,8 @@ fun WidgetList(
 private fun AppRow(app: String, widgets: List<WidgetChoice>, isOpen: Boolean, onToggle: () -> Unit) {
     val context = LocalContext.current
     val info = widgets.first().info
-    val icon by loadImage(info.provider) { info.loadIcon(context, context.resources.displayMetrics.densityDpi) }
+    val dpi = (LocalDensity.current.density * DisplayMetrics.DENSITY_DEFAULT).toInt()
+    val icon by loadImage(info.provider) { info.loadIcon(context, dpi) }
     val spokenCount = pluralStringResource(R.plurals.spoken_widgets, widgets.size, widgets.size)
     Row(
         Modifier
