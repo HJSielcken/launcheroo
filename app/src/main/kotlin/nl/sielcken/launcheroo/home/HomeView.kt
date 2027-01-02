@@ -34,6 +34,7 @@ class HomeView(
         fun onItemClick(item: PlacedItem, view: AppIconView)
         fun onItemLongClick(item: PlacedItem, view: View)
         fun onEmptyLongClick()
+        fun onAddWidget()
         fun createWidgetView(item: PlacedItem, widget: WidgetItem): View
 
         /** A vertical swipe that started on [item], or on an empty spot. Return true to follow the finger. */
@@ -48,11 +49,15 @@ class HomeView(
     val grids get() = HomeGrids(GridSize(settings.columns, settings.rows), GridSize(settings.dockIcons, 1))
 
     private val indicator = PageIndicator(context)
-    val pager = HomePager(context) {
+    val feed = FeedView(context, grids.page) { listener.onAddWidget() }.apply { id = R.id.feed }
+    val pager = HomePager(context, feed) {
         indicator.show(it)
         listener.onPageScrolled(it)
     }.apply { id = R.id.home_pager }
     val dock = CellGridView(context, grids.dock).apply { id = R.id.dock }
+
+    /** What the page that is showing is called in the layout. */
+    val currentPage get() = if (pager.showsFeed) FEED else pager.currentPage
 
     private class Shown(val look: ItemLook, val view: View)
 
@@ -67,6 +72,7 @@ class HomeView(
             }
 
             override fun isTakenAt(x: Float, y: Float): Boolean {
+                if (pageAt(y) == FEED) return true
                 val widget = itemAt(x, y)?.view as? WidgetView ?: return false
                 val bounds = boundsOf(widget)
                 return widget.hasListAt(x.toInt() - bounds.left, y.toInt() - bounds.top)
@@ -88,15 +94,17 @@ class HomeView(
     }
 
     private fun itemAt(x: Float, y: Float): Shown? = shown.values.find {
-        (it.look.placed.page == DOCK || it.look.placed.page == pager.currentPage) &&
-            boundsOf(it.view).contains(x.toInt(), y.toInt())
+        it.look.placed.page == pageAt(y) && boundsOf(it.view).contains(x.toInt(), y.toInt())
     }
+
+    private fun pageAt(y: Float) = if (y >= dock.top) DOCK else currentPage
 
     /** Call [show] afterwards with icons of the new size. */
     fun change(settings: Settings) {
         val labelsChanged = this.settings.homeLabels != settings.homeLabels
         this.settings = settings
-        for (page in 0 until pager.childCount) gridOf(page)?.grid = grids.page
+        for (page in 0 until pager.pageCount) gridOf(page)?.grid = grids.page
+        feed.grid.grid = grids.page
         dock.grid = grids.dock
         dock.layoutParams.height = dockHeight
         dock.requestLayout()
@@ -113,8 +121,8 @@ class HomeView(
     /** Shows [looks], changing only the views that are different from what is on screen. */
     fun show(pages: Int, looks: List<ItemLook>) {
         indicator.pageCount = pages
-        while (pager.childCount < pages) pager.addView(CellGridView(context, grids.page))
-        while (pager.childCount > pages) pager.removeViewAt(pager.childCount - 1)
+        while (pager.pageCount < pages) pager.addView(CellGridView(context, grids.page))
+        while (pager.pageCount > pages) pager.removeViewAt(pager.childCount - 1)
 
         val ids = looks.mapTo(HashSet()) { it.placed.id }
         shown.entries.removeIf { (id, item) -> (id !in ids).also { if (it) remove(item.view) } }
@@ -127,11 +135,18 @@ class HomeView(
             shown[look.placed.id] = Shown(look, view)
             view.visibility = VISIBLE
             page.place(view, look.placed.area)
+            if (revealInFeed && current == null && look.placed.page == FEED) {
+                revealInFeed = false
+                feed.reveal(view)
+            }
             val moved = current == null || !sameLook || current.look.placed != look.placed
             if (hopAfterDrop && moved && view is AppIconView) hop(view)
         }
         hopAfterDrop = false
     }
+
+    /** Set after adding a widget to the feed, to scroll to it. */
+    var revealInFeed = false
 
     /** Set after a drop: what landed makes two small jumps, like a kangaroo. */
     var hopAfterDrop = false
@@ -143,21 +158,32 @@ class HomeView(
 
     fun viewOf(id: Long): View? = shown[id]?.view
 
-    fun gridOf(page: Int): CellGridView? =
-        if (page == DOCK) dock else pager.getChildAt(page) as CellGridView?
+    fun gridOf(page: Int): CellGridView? = when (page) {
+        DOCK -> dock
+        FEED -> feed.grid
+        else -> pager.pageAt(page) as CellGridView?
+    }
+
+    /** Where [area] of a page is in this view, once that page is showing. */
+    fun boundsOf(page: Int, area: CellArea): Rect? {
+        val bounds = gridOf(page)?.boundsOf(area) ?: return null
+        val container = boundsOf(if (page == DOCK) dock else pager)
+        bounds.offset(container.left, container.top - if (page == FEED) feed.scrollY else 0)
+        return bounds
+    }
 
     /** Bounds of a descendant, relative to this view. */
     fun boundsOf(view: View) = Rect(0, 0, view.width, view.height).also { offsetDescendantRectToMyCoords(view, it) }
 
     /** The cell position under a point in this view. */
     fun pointAt(x: Float, y: Float): DragPoint {
-        val page = if (y >= dock.top) DOCK else pager.currentPage
+        val page = pageAt(y)
         val grid = grids.of(page)
         val area = boundsOf(if (page == DOCK) dock else pager)
         return DragPoint(
             page,
             (x - area.left) / area.width() * grid.columns,
-            (y - area.top) / area.height() * grid.rows,
+            (y - area.top + if (page == FEED) feed.scrollY else 0) / area.height() * grid.rows,
         )
     }
 

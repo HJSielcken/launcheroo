@@ -10,7 +10,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import nl.sielcken.launcheroo.home.FeedView
 import nl.sielcken.launcheroo.home.HomePager
+import nl.sielcken.launcheroo.home.HomeView
+import nl.sielcken.launcheroo.home.WidgetItem
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -18,6 +21,7 @@ import org.junit.runner.RunWith
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(AndroidJUnit4::class)
@@ -28,7 +32,7 @@ class HomeScreenTest {
 
     private val pager get() = activity.findViewById<HomePager>(R.id.home_pager)
     private val dock get() = activity.findViewById<ViewGroup>(R.id.dock)
-    private val firstPage get() = pager.getChildAt(0) as ViewGroup
+    private val firstPage get() = pager.pageAt(0) as ViewGroup
 
     @Before
     fun openHome() {
@@ -54,7 +58,7 @@ class HomeScreenTest {
 
     @Test
     fun homeIconsUseASevenByFourGridWithoutPadding() {
-        assertEquals(3, pager.childCount)
+        assertEquals(3, pager.pageCount)
         val icon = firstPage.getChildAt(0)
         assertEquals(0, icon.left)
         assertEquals(firstPage.width / 4f, icon.width.toFloat(), 1f)
@@ -69,6 +73,36 @@ class HomeScreenTest {
         waitUntil("page 2 is showing") { pager.currentPage == 1 && pager.scrollX == pager.width }
         device.pressBack()
         waitUntil("page 1 is showing") { pager.currentPage == 0 && pager.scrollX == 0 }
+    }
+
+    @Test
+    fun theFeedIsLeftOfHomeAndScrolls() {
+        val app = activity.application as LauncherApp
+        val feed = activity.findViewById<FeedView>(R.id.feed)
+        val grids = onMain { activity.findViewById<HomeView>(R.id.home).grids }
+        // Widgets that are not installed show a button, which is enough to scroll.
+        repeat(3) { i -> app.updateLayout { it.addToFeed(WidgetItem("test.feed/w$i"), 8, 8, grids) } }
+        try {
+            waitUntil("the widgets are in the feed") { feed.grid.childCount == 3 }
+            val y = device.displayHeight / 3
+            device.swipe(device.displayWidth / 5, y, device.displayWidth * 4 / 5, y, 10)
+            waitUntil("the feed is showing") { pager.showsFeed && pager.scrollX == -pager.width }
+            assertEquals(screenWidth(), feed.grid.getChildAt(0).width)
+            assertEquals(feed.grid.getChildAt(0).bottom, feed.grid.getChildAt(1).top)
+
+            swipeUp(fromY = device.displayHeight / 2)
+            waitUntil("the feed has scrolled") { feed.scrollY > 0 }
+            assertNull(device.findObject(By.res("search_field")), "Scrolling the feed opened search")
+
+            device.pressBack()
+            waitUntil("page 1 is showing") { pager.currentPage == 0 && pager.scrollX == 0 }
+        } finally {
+            app.updateLayout { now ->
+                now.feed.filter { (it.item as WidgetItem).provider.startsWith("test.feed/") }
+                    .fold(now) { layout, widget -> layout.remove(widget.id) }
+            }
+            waitUntil("the widgets are gone") { feed.grid.childCount == 0 }
+        }
     }
 
     @Test

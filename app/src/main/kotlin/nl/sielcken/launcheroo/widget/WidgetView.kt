@@ -48,6 +48,8 @@ class WidgetView(context: Context) : AppWidgetHostView(context) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
                 downY = event.y
+                // In the feed, a list first scrolls itself and then the feed.
+                listAt(this, downX.toInt(), downY.toInt())?.isNestedScrollingEnabled = true
                 postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
             }
             MotionEvent.ACTION_MOVE ->
@@ -64,15 +66,15 @@ class WidgetView(context: Context) : AppWidgetHostView(context) {
     }
 
     /** Whether there is a scrolling list at this point of the widget. */
-    fun hasListAt(x: Int, y: Int): Boolean = hasList(this, x, y)
+    fun hasListAt(x: Int, y: Int): Boolean = listAt(this, x, y) != null
 
-    private fun hasList(view: View, x: Int, y: Int): Boolean {
-        if (view.visibility != VISIBLE || !Rect(0, 0, view.width, view.height).contains(x, y)) return false
-        if (view is AbsListView || view is ScrollView) return true
-        if (view !is ViewGroup) return false
-        return (0 until view.childCount).any {
+    private fun listAt(view: View, x: Int, y: Int): View? {
+        if (view.visibility != VISIBLE || !Rect(0, 0, view.width, view.height).contains(x, y)) return null
+        if (view is AbsListView || view is ScrollView) return view
+        if (view !is ViewGroup) return null
+        return (0 until view.childCount).firstNotNullOfOrNull {
             val child = view.getChildAt(it)
-            hasList(child, x - child.left + view.scrollX, y - child.top + view.scrollY)
+            listAt(child, x - child.left + view.scrollX, y - child.top + view.scrollY)
         }
     }
 }

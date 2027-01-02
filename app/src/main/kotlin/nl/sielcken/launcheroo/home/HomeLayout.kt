@@ -9,6 +9,9 @@ const val DOCK = -1
 /** The page number of folders in the app drawer. They have no position; they are sorted by name. */
 const val DRAWER = -2
 
+/** The page number of the widget feed, left of the first home page. Its rows have no end. */
+const val FEED = -3
+
 @Serializable
 sealed interface HomeItem
 
@@ -56,6 +59,13 @@ data class HomeLayout(
         get() = items.filter { it.page == DRAWER && it.item is FolderItem }
             .sortedBy { (it.item as FolderItem).name.lowercase() }
 
+    /** The widgets in the feed, from top to bottom. */
+    val feed: List<PlacedItem> get() = feedFrom(first = null)
+
+    /** Of widgets that start on the same row, [first] comes first. */
+    private fun feedFrom(first: Long?) = items.filter { it.page == FEED }
+        .sortedWith(compareBy({ it.area.y }, { it.id != first }, { it.area.x }))
+
     operator fun get(id: Long): PlacedItem? = items.find { it.id == id }
 
     fun isFree(page: Int, area: CellArea, grids: HomeGrids, ignoring: Long? = null) =
@@ -63,11 +73,44 @@ data class HomeLayout(
 
     fun add(item: HomeItem, page: Int, area: CellArea) = copy(items = items + PlacedItem(nextId, page, area, item))
 
-    fun remove(id: Long) = copy(items = items.filter { it.id != id })
+    fun remove(id: Long) = copy(items = items.filter { it.id != id }).stackFeed()
 
     fun replace(id: Long, item: HomeItem) = edit(id) { it.copy(item = item) }
 
-    fun place(id: Long, page: Int, area: CellArea) = edit(id) { it.copy(page = page, area = area) }
+    fun place(id: Long, page: Int, area: CellArea) = edit(id) { it.copy(page = page, area = area) }.stackFeed(first = id)
+
+    /** Puts a new widget at the end of the feed, beside the last ones if there is room. */
+    fun addToFeed(item: WidgetItem, width: Int, height: Int, grids: HomeGrids): HomeLayout {
+        val area = (0..grids.page.unitsX - width step UNITS_PER_CELL)
+            .map { x -> CellArea(x, 0, width, height).below(feed) }
+            .minBy { it.y }
+        return add(item, FEED, area)
+    }
+
+    /** Moves a widget to the place in the feed above [before], or to the end. The others make room. */
+    fun moveInFeed(id: Long, area: CellArea, before: Long?): HomeLayout {
+        val moving = get(id) ?: return this
+        val order = feed.filterTo(ArrayList()) { it.id != id }
+        val index = order.indexOfFirst { it.id == before }
+        order.add(if (index < 0) order.size else index, moving.copy(page = FEED, area = area))
+        return withFeed(order)
+    }
+
+    /** Lets every widget in the feed move up until it touches the one above, so there are no gaps. */
+    private fun stackFeed(first: Long? = null) = withFeed(feedFrom(first))
+
+    private fun withFeed(order: List<PlacedItem>): HomeLayout {
+        if (order.isEmpty()) return this
+        val stacked = ArrayList<PlacedItem>()
+        for (placed in order) stacked += placed.copy(area = placed.area.below(stacked))
+        val ids = order.mapTo(HashSet()) { it.id }
+        return copy(items = items.filter { it.id !in ids } + stacked)
+    }
+
+    private fun CellArea.below(others: List<PlacedItem>) = copy(
+        y = others.filter { it.area.x < x + width && x < it.area.x + it.area.width }
+            .maxOfOrNull { it.area.y + it.area.height } ?: 0,
+    )
 
     /**
      * The first place with room for [width] by [height], looking on [startPage] and the pages after it.
@@ -87,7 +130,7 @@ data class HomeLayout(
     }
 
     /** Makes everything fit: items outside the grids or on top of another one move to the first free place, on new pages if needed. */
-    fun fit(grids: HomeGrids): HomeLayout {
+    fun fit(grids: HomeGrids, firstInFeed: Long? = null): HomeLayout {
         fun size(placed: PlacedItem) = placed.area.copy(
             width = placed.area.width.coerceAtMost(grids.page.unitsX),
             height = placed.area.height.coerceAtMost(grids.page.unitsY),
@@ -95,6 +138,12 @@ data class HomeLayout(
         var layout = copy(items = emptyList())
         val outside = ArrayList<PlacedItem>()
         for (placed in items) {
+            if (placed.page == FEED) {
+                val width = placed.area.width.coerceAtMost(grids.page.unitsX)
+                val area = placed.area.copy(x = placed.area.x.coerceAtMost(grids.page.unitsX - width), width = width)
+                layout = layout.copy(items = layout.items + placed.copy(area = area))
+                continue
+            }
             val fits = placed.page == DRAWER || placed.page < pages && layout.isFree(placed.page, placed.area, grids)
             if (fits) layout = layout.copy(items = layout.items + placed) else outside += placed
         }
@@ -108,7 +157,7 @@ data class HomeLayout(
                 pages = maxOf(layout.pages, page + 1),
             )
         }
-        return layout
+        return layout.stackFeed(firstInFeed)
     }
 
     /** Sets the number of pages, but never removes a page that has something on it. */
@@ -127,7 +176,7 @@ data class HomeLayout(
 
     /** Puts a removed item back, in its old place if that is still free. */
     fun restore(item: PlacedItem, grids: HomeGrids) =
-        if (get(item.id) != null) this else copy(items = items + item).fit(grids)
+        if (get(item.id) != null) this else copy(items = items + item).fit(grids, firstInFeed = item.id)
 
     /** Two items of the same size trade places. */
     fun swap(first: Long, second: Long): HomeLayout {

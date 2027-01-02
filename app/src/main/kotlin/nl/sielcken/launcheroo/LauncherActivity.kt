@@ -39,6 +39,7 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -65,6 +66,7 @@ import nl.sielcken.launcheroo.home.CellArea
 import nl.sielcken.launcheroo.home.DRAWER
 import nl.sielcken.launcheroo.home.DragSource
 import nl.sielcken.launcheroo.home.DropTarget
+import nl.sielcken.launcheroo.home.FEED
 import nl.sielcken.launcheroo.home.FolderItem
 import nl.sielcken.launcheroo.home.HomeLayout
 import nl.sielcken.launcheroo.home.HomeView
@@ -85,6 +87,7 @@ import nl.sielcken.launcheroo.settings.SettingsPages
 import nl.sielcken.launcheroo.settings.Swipe
 import nl.sielcken.launcheroo.settings.SwipeAction
 import nl.sielcken.launcheroo.ui.UndoBar
+import nl.sielcken.launcheroo.widget.Edge
 import nl.sielcken.launcheroo.widget.ResizeFrame
 import nl.sielcken.launcheroo.widget.WidgetPicker
 import nl.sielcken.launcheroo.widget.Widgets
@@ -176,7 +179,7 @@ class LauncherActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.isNavigationBarContrastEnforced = false
-        home = HomeView(this, Settings(), homeListener)
+        home = HomeView(this, Settings(), homeListener).apply { id = R.id.home }
         icons = IconStore(applicationContext, IconStyle(home.iconSizePx, pack = null))
         menuAnchor = View(this)
         content = DragLayer(this).apply {
@@ -222,7 +225,14 @@ class LauncherActivity : ComponentActivity() {
         }
         // While the grid is being changed, items that no longer fit only move in the preview.
         val layout = saved.fit(home.grids)
-        home.show(layout.pages, withContext(Dispatchers.Default) { looksOf(layout) })
+        val looks = withContext(Dispatchers.Default) { looksOf(layout) }
+        if (!feedShown) {
+            // The feed is not on screen at the start, so the first frame does not wait for its widgets.
+            home.show(layout.pages, looks.filter { it.placed.page != FEED })
+            awaitFrame()
+            feedShown = true
+        }
+        home.show(layout.pages, looks)
         // An undo brings these back.
         val before = launcherApp.beforeImport.value.layout?.items.orEmpty() + listOfNotNull(removed)
         widgets.deleteUnused((layout.items + before).mapNotNullTo(HashSet()) { (it.item as? WidgetItem)?.widgetId })
@@ -346,6 +356,8 @@ class LauncherActivity : ComponentActivity() {
             override fun onCancel() = Unit
         })
 
+        override fun onAddWidget() = openWidgetPicker()
+
         override fun createWidgetView(item: PlacedItem, widget: WidgetItem): View =
             widgets.createView(this@LauncherActivity, widget) { setUpWidget(item.id, widget) }
 
@@ -410,16 +422,18 @@ class LauncherActivity : ComponentActivity() {
 
     private fun showHomeMenu() = showPopup(aroundFinger()) {
         item(R.string.action_drawer) { drawer.open() }
-        item(R.string.widgets) {
-            widgetPicker.bringToFront()
-            widgetPicker.open()
-        }
+        item(R.string.widgets, ::openWidgetPicker)
         item(R.string.settings, ::openSettings)
         item(R.string.wallpaper) { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
     }
 
+    private fun openWidgetPicker() {
+        widgetPicker.bringToFront()
+        widgetPicker.open()
+    }
+
     private fun addToHome(appId: String) {
-        val startPage = home.pager.currentPage
+        val startPage = home.pager.currentPage.coerceAtLeast(0)
         val place = launcherApp.layout.value?.firstFree(UNITS_PER_CELL, UNITS_PER_CELL, startPage, home.grids)
         if (place == null) {
             Toast.makeText(this, R.string.no_room, Toast.LENGTH_LONG).show()
@@ -437,6 +451,12 @@ class LauncherActivity : ComponentActivity() {
         val (columns, rows) = widgets.cellsOf(info, home.grids, cellWidth, cellHeight)
         val width = columns * UNITS_PER_CELL
         val height = rows * UNITS_PER_CELL
+        if (home.pager.showsFeed) {
+            return widgets.setUp(info) { widget ->
+                home.revealInFeed = true
+                launcherApp.updateLayout { it.addToFeed(widget, width, height, home.grids) }
+            }
+        }
         val startPage = home.pager.currentPage
         if (launcherApp.layout.value?.firstFree(width, height, startPage, home.grids) == null) {
             Toast.makeText(this, R.string.no_room, Toast.LENGTH_LONG).show()
@@ -513,15 +533,29 @@ class LauncherActivity : ComponentActivity() {
     }
 
     private fun startResize(placed: PlacedItem) {
-        val grid = home.gridOf(placed.page) ?: return
-        val origin = home.boundsOf(home.pager)
+        val inFeed = placed.page == FEED
+        if (inFeed) {
+            home.viewOf(placed.id)?.let(home.feed::startResize)
+            home.feed.setOnScrollChangeListener { _, _, _, _, _ -> resizeFrame?.invalidate() }
+        }
         resizeFrame = ResizeFrame(
             this,
             placed.area,
             unitWidth = cellWidth / UNITS_PER_CELL,
             unitHeight = cellHeight / UNITS_PER_CELL,
-            boundsOf = { area -> RectF(grid.boundsOf(area)).apply { offset(origin.left.toFloat(), origin.top.toFloat()) } },
-            isAllowed = { launcherApp.layout.value?.isFree(placed.page, it, home.grids, placed.id) == true },
+            boundsOf = { area -> RectF(home.boundsOf(placed.page, area)) },
+            // In the feed a widget always rests on the one above it.
+            edges = if (inFeed) Edge.entries - Edge.TOP else Edge.entries,
+            bottomLimit = if (inFeed) home.dock.top.toFloat() else Float.MAX_VALUE,
+            resultOf = { area ->
+                val layout = launcherApp.layout.value
+                if (inFeed) {
+                    layout?.takeIf { area.x >= 0 && area.x + area.width <= home.grids.page.unitsX }
+                        ?.place(placed.id, FEED, area)?.get(placed.id)?.area
+                } else {
+                    area.takeIf { layout?.isFree(placed.page, it, home.grids, placed.id) == true }
+                }
+            },
             onResize = { area -> launcherApp.updateLayout { it.place(placed.id, placed.page, area) } },
             onDone = ::endResize,
         ).also(content::addView)
@@ -530,6 +564,8 @@ class LauncherActivity : ComponentActivity() {
     private fun endResize() {
         resizeFrame?.let(content::removeView)
         resizeFrame = null
+        home.feed.setOnScrollChangeListener(null)
+        home.feed.endResize()
     }
 
     private fun startDrag(source: DragSource, image: Bitmap, origin: View?) =
@@ -579,6 +615,7 @@ class LauncherActivity : ComponentActivity() {
 
     private var shownBars = 0
     private var watchesWallpaper = false
+    private var feedShown = false
 
     /** Home moves up a little and disappears while the drawer comes up. */
     private fun fadeHome(progress: Float) {
@@ -601,7 +638,8 @@ class LauncherActivity : ComponentActivity() {
             is DragSource.NewApp -> apps[source.appId]
             is DragSource.InFolder -> apps[source.appId]
         }
-        val onHome = placed?.let { home.viewOf(it.id) }?.let(home::boundsOf)
+        // A widget in the feed can be partly off screen.
+        val onHome = placed?.takeIf { it.page != FEED }?.let { home.viewOf(it.id) }?.let(home::boundsOf)
         showPopup(onHome ?: aroundFinger()) {
             if (app != null) shortcuts(app)
             if (placed?.item is WidgetItem) item(R.string.resize) { startResize(placed) }
@@ -848,7 +886,7 @@ class LauncherActivity : ComponentActivity() {
     private fun moveWallpaper(page: Float) {
         val token = home.windowToken ?: return
         WallpaperManager.getInstance(this)
-            .setWallpaperOffsets(token, page / (home.pager.childCount - 1).coerceAtLeast(1), 0.5f)
+            .setWallpaperOffsets(token, page.coerceAtLeast(0f) / (home.pager.pageCount - 1).coerceAtLeast(1), 0.5f)
     }
 
     private companion object {
