@@ -1,5 +1,6 @@
 package nl.sielcken.launcheroo.home
 
+import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
@@ -126,7 +127,18 @@ class HomeView(
             shown[look.placed.id] = Shown(look, view)
             view.visibility = VISIBLE
             page.place(view, look.placed.area)
+            val moved = current == null || !sameLook || current.look.placed != look.placed
+            if (hopAfterDrop && moved && view is AppIconView) hop(view)
         }
+        hopAfterDrop = false
+    }
+
+    /** Set after a drop: what landed makes two small jumps, like a kangaroo. */
+    var hopAfterDrop = false
+
+    private fun hop(view: View) {
+        val high = -dp(10f).toFloat()
+        ObjectAnimator.ofFloat(view, TRANSLATION_Y, 0f, high, 0f, high / 3, 0f).setDuration(HOP_MS).start()
     }
 
     fun viewOf(id: Long): View? = shown[id]?.view
@@ -214,6 +226,7 @@ class HomeView(
         const val DOCK_PADDING_DP = 7f
         /** Swipes that start just above the dock still count as on the dock. */
         const val DOCK_SWIPE_MARGIN_DP = 20f
+        const val HOP_MS = 360L
         const val LABEL_SP = 13f
     }
 }

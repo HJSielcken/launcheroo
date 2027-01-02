@@ -373,6 +373,7 @@ class LauncherActivity : ComponentActivity() {
         override fun onDropped(source: DragSource, target: DropTarget): Boolean {
             val name = getString(R.string.new_folder)
             val changed = layout.drop(source, target, name) != layout
+            home.hopAfterDrop = changed
             launcherApp.updateLayout { it.drop(source, target, name) }
             return changed
         }
