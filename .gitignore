@@ -11,3 +11,5 @@ captures/
 *.novabackup
 nova-settings.json
 nova-home-layout.json
+*.keystore
+*.jks

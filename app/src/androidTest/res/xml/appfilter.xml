@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <iconback img1="test_icon" />
+    <scale factor="0.5" />
+    <item component="ComponentInfo{com.example/.Main}" drawable="test_icon" />
+    <item component="ComponentInfo{com.example/.Broken}" drawable="does_not_exist" />
+</resources>

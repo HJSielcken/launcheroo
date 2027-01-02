@@ -1,0 +1,78 @@
+package nl.sielcken.launcheroo.widget
+
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetProviderInfo
+import android.content.Context
+import android.graphics.Rect
+import android.os.Bundle
+import android.util.SizeF
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.widget.AbsListView
+import android.widget.ScrollView
+import kotlin.math.hypot
+
+class WidgetHost(context: Context) : AppWidgetHost(context, HOST_ID) {
+    override fun onCreateView(context: Context, widgetId: Int, info: AppWidgetProviderInfo?): AppWidgetHostView =
+        WidgetView(context)
+
+    private companion object {
+        const val HOST_ID = 1
+    }
+}
+
+/** A widget that fills its cells completely and can be picked up with a long press. */
+class WidgetView(context: Context) : AppWidgetHostView(context) {
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val longPress = Runnable { performLongClick() }
+    private var downX = 0f
+    private var downY = 0f
+
+    /** Android adds a margin around widgets by default. */
+    override fun setAppWidget(appWidgetId: Int, info: AppWidgetProviderInfo?) {
+        super.setAppWidget(appWidgetId, info)
+        setPadding(0, 0, 0, 0)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val density = resources.displayMetrics.density
+        if (w > 0 && h > 0) post { updateAppWidgetSize(Bundle(), listOf(SizeF(w / density, h / density))) }
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+            }
+            MotionEvent.ACTION_MOVE ->
+                if (hypot(event.x - downX, event.y - downY) > touchSlop) removeCallbacks(longPress)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> removeCallbacks(longPress)
+        }
+        super.dispatchTouchEvent(event)
+        return true // Keeps receiving the gesture, also where the widget itself has nothing to tap.
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        removeCallbacks(longPress)
+    }
+
+    /** Whether there is a scrolling list at this point of the widget. */
+    fun hasListAt(x: Int, y: Int): Boolean = hasList(this, x, y)
+
+    private fun hasList(view: View, x: Int, y: Int): Boolean {
+        if (view.visibility != VISIBLE || !Rect(0, 0, view.width, view.height).contains(x, y)) return false
+        if (view is AbsListView || view is ScrollView) return true
+        if (view !is ViewGroup) return false
+        return (0 until view.childCount).any {
+            val child = view.getChildAt(it)
+            hasList(child, x - child.left + view.scrollX, y - child.top + view.scrollY)
+        }
+    }
+}
