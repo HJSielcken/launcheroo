@@ -236,7 +236,10 @@ class HomeView(
     }
 
     private fun leave(view: View) {
-        if (view.visibility != VISIBLE || !ValueAnimator.areAnimatorsEnabled()) return remove(view)
+        if (view.visibility != VISIBLE || !ValueAnimator.areAnimatorsEnabled()) {
+            remove(view)
+            return
+        }
         view.animate().cancel()
         view.animate().alpha(0f).scaleX(0.8f).scaleY(0.8f).setDuration(LEAVE_MS).withEndAction { remove(view) }
     }
