@@ -482,7 +482,8 @@ class LauncherActivity : ComponentActivity() {
 
     /** Sets up a widget that has a place on home but is not connected to its app yet. */
     private fun setUpWidget(id: Long, widget: WidgetItem) {
-        val info = widgets.find(widget.provider) ?: return
+        val info = widgets.find(widget.provider)
+            ?: return Toast.makeText(this, R.string.not_installed, Toast.LENGTH_SHORT).show()
         widgets.setUp(info) { ready -> launcherApp.updateLayout { it.replace(id, ready) } }
     }
 

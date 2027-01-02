@@ -30,6 +30,7 @@ class WidgetView(context: Context) : AppWidgetHostView(context) {
     private val longPress = Runnable { performLongClick() }
     private var downX = 0f
     private var downY = 0f
+    private var touchedList: View? = null
 
     /** Android adds a margin around widgets by default. */
     override fun setAppWidget(appWidgetId: Int, info: AppWidgetProviderInfo?) {
@@ -49,9 +50,8 @@ class WidgetView(context: Context) : AppWidgetHostView(context) {
                 downX = event.x
                 downY = event.y
                 // In the feed, a list first scrolls itself and then the feed. A short list leaves it all to the feed.
-                listAt(this, downX.toInt(), downY.toInt())?.let {
-                    it.isNestedScrollingEnabled = it.canScroll
-                }
+                touchedList = listAt(this, downX.toInt(), downY.toInt())
+                touchedList?.let { it.isNestedScrollingEnabled = it.canScroll }
                 postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
             }
             MotionEvent.ACTION_MOVE ->
@@ -60,6 +60,11 @@ class WidgetView(context: Context) : AppWidgetHostView(context) {
         }
         super.dispatchTouchEvent(event)
         return true // Keeps receiving the gesture, also where the widget itself has nothing to tap.
+    }
+
+    /** Lists claim every swipe, also when they have nothing to scroll. Then it is a swipe on home. */
+    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+        if (!disallowIntercept || touchedList?.canScroll != false) super.requestDisallowInterceptTouchEvent(disallowIntercept)
     }
 
     override fun onDetachedFromWindow() {
