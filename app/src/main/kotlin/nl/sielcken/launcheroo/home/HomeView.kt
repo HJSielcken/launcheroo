@@ -1,6 +1,7 @@
 package nl.sielcken.launcheroo.home
 
 import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
@@ -12,6 +13,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowInsets
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import kotlin.math.abs
@@ -139,7 +141,8 @@ class HomeView(
         while (pager.pageCount > pages) pager.removeViewAt(pager.childCount - 1)
 
         val ids = looks.mapTo(HashSet()) { it.placed.id }
-        shown.entries.removeIf { (id, item) -> (id !in ids).also { if (it) remove(item.view) } }
+        val before = shown.size
+        shown.entries.removeIf { (id, item) -> (id !in ids).also { if (it) leave(item.view) } }
         for (look in looks) {
             val page = gridOf(look.placed.page) ?: continue
             val current = shown[look.placed.id]
@@ -147,27 +150,113 @@ class HomeView(
                 current.look.placed.item == look.placed.item && (current.look.placed.page == DOCK) == (look.placed.page == DOCK)
             val view = if (sameLook) current.view else createView(look).also { current?.let { old -> remove(old.view) } }
             shown[look.placed.id] = Shown(look, view)
-            view.visibility = VISIBLE
+            view.visibility = if (look.placed.id == hidden) INVISIBLE else VISIBLE
             page.place(view, look.placed.area)
             if (revealInFeed && current == null && look.placed.page == FEED) {
                 revealInFeed = false
                 feed.reveal(view)
             }
-            val moved = current == null || !sameLook || current.look.placed != look.placed
-            if (hopAfterDrop && moved && view is AppIconView) hop(view)
+            val from = current?.look?.placed
+            val moved = from != null && (from.page != look.placed.page || from.area != look.placed.area)
+            val wait = waiting
+            when {
+                wait != null && wait.view == null && if (wait.id == null) current == null else wait.id == look.placed.id && moved -> {
+                    wait.view = view
+                    view.visibility = VISIBLE
+                    view.alpha = 0f
+                }
+                moved && from.page == look.placed.page && from.area.width == look.placed.area.width &&
+                    from.area.height == look.placed.area.height ->
+                    slide(view, page.boundsOf(from.area), page.boundsOf(look.placed.area))
+                from == null && before in 1..looks.size && looks.size - before <= 2 -> enter(view)
+            }
         }
-        hopAfterDrop = false
+        waiting?.takeIf { it.view != null }?.let { it.onShown?.let { done -> finishLanding(it, done) } }
+    }
+
+    /** A dragged item that is about to get its place here. [id] is null when it is new on home. */
+    private class Waiting(val id: Long?) {
+        var view: View? = null
+        var onShown: (() -> Unit)? = null
+    }
+
+    private var waiting: Waiting? = null
+
+    /** The item that is being dragged. */
+    private var hidden: Long? = null
+
+    fun hide(id: Long) {
+        hidden = id
+        viewOf(id)?.visibility = INVISIBLE
+    }
+
+    fun unhide() {
+        hidden?.let { viewOf(it)?.visibility = VISIBLE }
+        hidden = null
+    }
+
+    /** The next [show] has the dropped item in its new place, which stays empty until [land]. */
+    fun expect(id: Long?) {
+        waiting = Waiting(id)
+    }
+
+    fun expectNothing() {
+        waiting = null
+    }
+
+    /** The image of the dropped item arrived. Calls [done] once the item itself can take its place. */
+    fun land(done: () -> Unit) {
+        hidden = null
+        val wait = waiting ?: return done()
+        if (wait.view != null) return finishLanding(wait, done)
+        wait.onShown = done
+        postDelayed({ if (waiting === wait) finishLanding(wait, done) }, LONGEST_WAIT_MS)
+    }
+
+    private fun finishLanding(wait: Waiting, done: () -> Unit) {
+        waiting = null
+        val view = wait.view ?: wait.id?.let(::viewOf)
+        view?.visibility = VISIBLE
+        view?.alpha = 1f
+        if (view is AppIconView) hop(view)
+        done()
+    }
+
+    private fun slide(view: View, from: Rect, to: Rect) {
+        view.translationX = (from.left - to.left).toFloat()
+        view.translationY = (from.top - to.top).toFloat()
+        view.animate().translationX(0f).translationY(0f).setDuration(SLIDE_MS).setInterpolator(DecelerateInterpolator(2f))
+    }
+
+    private fun enter(view: View) {
+        view.alpha = 0f
+        view.scaleX = 0.8f
+        view.scaleY = 0.8f
+        view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(SLIDE_MS).setInterpolator(DecelerateInterpolator(2f))
+    }
+
+    private fun leave(view: View) {
+        if (view.visibility != VISIBLE || !ValueAnimator.areAnimatorsEnabled()) return remove(view)
+        view.animate().cancel()
+        view.animate().alpha(0f).scaleX(0.8f).scaleY(0.8f).setDuration(LEAVE_MS).withEndAction { remove(view) }
+    }
+
+    /** Where an icon is inside [cell] of a page, both in this view's coordinates. */
+    fun iconPlaceIn(cell: Rect, page: Int): Rect {
+        // All icons on a page have the same size, and the same room for a name.
+        val labels = settings.homeLabels && page != DOCK
+        val label = if (labels) AppIconView.labelHeight(resources.displayMetrics) else 0f
+        val left = cell.centerX() - iconSizePx / 2
+        val top = cell.top + ((cell.height() - iconSizePx - label) / 2).toInt()
+        return Rect(left, top, left + iconSizePx, top + iconSizePx)
     }
 
     /** Set after adding a widget to the feed, to scroll to it. */
     var revealInFeed = false
 
-    /** Set after a drop: what landed makes two small jumps, like a kangaroo. */
-    var hopAfterDrop = false
-
+    /** What landed makes one small jump, like a kangaroo. */
     private fun hop(view: View) {
-        val high = -dp(10f).toFloat()
-        ObjectAnimator.ofFloat(view, TRANSLATION_Y, 0f, high, 0f, high / 3, 0f).setDuration(HOP_MS).start()
+        ObjectAnimator.ofFloat(view, TRANSLATION_Y, 0f, -dp(5f).toFloat(), 0f).setDuration(HOP_MS).start()
     }
 
     fun viewOf(id: Long): View? = shown[id]?.view
@@ -217,7 +306,7 @@ class HomeView(
                 }
             }
         }
-        val labelSize = LABEL_SP.takeIf { settings.homeLabels && look.placed.page != DOCK }
+        val labelSize = AppIconView.LABEL_SP.takeIf { settings.homeLabels && look.placed.page != DOCK }
         return AppIconView(context, look.icon, look.label, labelSize).apply {
             if (item is FolderItem) contentDescription = resources.getString(R.string.spoken_folder, look.label)
             setOnClickListener { shown[id]?.let { listener.onItemClick(it.look.placed, this) } }
@@ -347,8 +436,10 @@ class HomeView(
         const val DOCK_PADDING_DP = 7f
         /** Swipes that start just above the dock still count as on the dock. */
         const val DOCK_SWIPE_MARGIN_DP = 20f
-        const val HOP_MS = 360L
-        const val LABEL_SP = 13f
+        const val HOP_MS = 220L
+        const val SLIDE_MS = 220L
+        const val LEAVE_MS = 140L
+        const val LONGEST_WAIT_MS = 1000L
 
         // As in Nova Launcher.
         const val OVERVIEW_SCALE = 0.7f

@@ -40,7 +40,7 @@ fun SearchField(
     onFocused: (Boolean) -> Unit,
 ) {
     Row(
-        modifier.height(48.dp).background(Color(0xFF2E2E2E), RoundedCornerShape(22.dp)),
+        modifier.height(48.dp).background(FieldColor, RoundedCornerShape(24.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Image(painterResource(R.drawable.ic_search), null, Modifier.padding(horizontal = 14.dp).size(22.dp))

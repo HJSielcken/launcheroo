@@ -1,6 +1,8 @@
 package nl.sielcken.launcheroo.home
 
 import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.roundToInt
 import kotlin.math.sign
 
@@ -31,3 +33,19 @@ fun pageAfterSwipe(
     }
     return target.coerceIn(firstPage, pageCount - 1)
 }
+
+/** How far past the ends the pages move for a finger at [pulled]: less and less, and never more than [most]. */
+fun stretch(pulled: Float, first: Float, last: Float, most: Float): Float {
+    val inside = pulled.coerceIn(first, last)
+    val past = pulled - inside
+    return inside + sign(past) * most * (1 - exp(-abs(past) * STRETCH / most))
+}
+
+/** The opposite of [stretch], to continue from where the pages are. */
+fun unstretch(position: Float, first: Float, last: Float, most: Float): Float {
+    val inside = position.coerceIn(first, last)
+    val past = position - inside
+    return inside - sign(past) * most / STRETCH * ln(1 - (abs(past) / most).coerceAtMost(0.99f))
+}
+
+private const val STRETCH = 0.4f

@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -36,9 +35,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -61,25 +60,27 @@ import nl.sielcken.launcheroo.search.SearchTab
 import nl.sielcken.launcheroo.search.appsForTab
 import nl.sielcken.launcheroo.ui.AccentColor
 import nl.sielcken.launcheroo.ui.AppCell
+import nl.sielcken.launcheroo.ui.FieldColor
 import nl.sielcken.launcheroo.ui.LaunchFromView
 import kotlin.math.roundToInt
 
 @Composable
 fun DrawerContent(
     appFlow: StateFlow<List<App>?>,
-    historyFlow: StateFlow<LaunchHistory>,
+    history: LaunchHistory,
     layoutFlow: StateFlow<HomeLayout?>,
     icons: IconStore,
     columns: Int,
+    gridState: LazyGridState,
+    /** How visible the apps are. The search bar always is. */
+    appsAlpha: () -> Float,
     onLaunch: LaunchFromView,
-    onLongPress: (App) -> Unit,
+    onLongPress: LaunchFromView,
     onOpenFolder: (Long, android.graphics.Rect) -> Unit,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
-    pullToClose: NestedScrollConnection,
 ) {
     val apps = appFlow.collectAsState().value.orEmpty()
-    val history by historyFlow.collectAsState()
     val layout by layoutFlow.collectAsState()
     val folders = remember(apps, layout) {
         val byId = apps.associateBy { it.id }
@@ -97,17 +98,15 @@ fun DrawerContent(
         appsForTab(SearchTab.FREQUENT, apps.filterNot { it.edit.hidden }, history, System.currentTimeMillis(), columns)
             .filter { it.id in history.records }
     }
-    val gridState = rememberLazyGridState()
 
     Column(
         Modifier
             .fillMaxSize()
             .systemBarsPadding()
-            .nestedScroll(pullToClose)
             .semantics { testTagsAsResourceId = true },
     ) {
         SearchButton(onSearch, onSettings)
-        Box(Modifier.weight(1f)) {
+        Box(Modifier.weight(1f).graphicsLayer { alpha = appsAlpha() }) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
                 state = gridState,
@@ -119,7 +118,7 @@ fun DrawerContent(
                     }
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().height(1.dp)
-                            .background(Color(0xFF2E2E2E)))
+                            .background(FieldColor))
                     }
                 }
                 items(folders, key = { "folder ${it.id}" }) { folder ->
@@ -149,7 +148,8 @@ private fun SearchButton(onSearch: () -> Unit, onSettings: () -> Unit) {
             .padding(8.dp)
             .fillMaxWidth()
             .height(48.dp)
-            .background(Color(0xFF2E2E2E), RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(24.dp))
+            .background(FieldColor)
             .clickable(onClick = onSearch)
             .testTag("drawer_search"),
     ) {

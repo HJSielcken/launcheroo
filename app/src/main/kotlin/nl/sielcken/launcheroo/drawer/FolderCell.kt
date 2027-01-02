@@ -2,6 +2,7 @@ package nl.sielcken.launcheroo.drawer
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -34,6 +35,8 @@ import nl.sielcken.launcheroo.apps.App
 import nl.sielcken.launcheroo.apps.IconStore
 import nl.sielcken.launcheroo.apps.renderFolderIcon
 import nl.sielcken.launcheroo.ui.LabelStyle
+import nl.sielcken.launcheroo.ui.shrinksWhenPressed
+import nl.sielcken.launcheroo.ui.toAndroid
 
 /** A folder in the app drawer. [onOpen] gets the place of its icon. */
 @Composable
@@ -46,20 +49,15 @@ fun FolderCell(name: String, apps: List<App>, icons: IconStore, onOpen: (android
         }
     }
     var bounds by remember { mutableStateOf(Rect.Zero) }
+    val touches = remember { MutableInteractionSource() }
     val spoken = stringResource(R.string.spoken_folder, name)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier.clickable {
-            onOpen(
-                android.graphics.Rect(
-                    bounds.left.toInt(), bounds.top.toInt(), bounds.right.toInt(), bounds.bottom.toInt(),
-                ),
-            )
-        },
+        modifier = modifier.clickable(touches, indication = null) { onOpen(bounds.toAndroid()) },
     ) {
         Spacer(Modifier.height(4.dp))
         val size = with(LocalDensity.current) { style.sizePx.toDp() }
-        val iconModifier = Modifier.size(size).onGloballyPositioned { bounds = it.boundsInRoot() }
+        val iconModifier = Modifier.size(size).onGloballyPositioned { bounds = it.boundsInRoot() }.shrinksWhenPressed(touches)
         picture?.let { Image(it, contentDescription = null, modifier = iconModifier) } ?: Spacer(iconModifier)
         BasicText(
             name,

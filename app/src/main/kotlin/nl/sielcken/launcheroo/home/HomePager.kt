@@ -1,6 +1,5 @@
 package nl.sielcken.launcheroo.home
 
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
@@ -11,10 +10,10 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.widget.OverScroller
 import kotlin.math.abs
 import kotlin.math.min
-import kotlin.math.pow
+import kotlin.math.roundToInt
+import nl.sielcken.launcheroo.ui.Spring
 
 /**
  * Full-width pages side by side. The page follows the finger and settles on the nearest one.
@@ -23,7 +22,13 @@ import kotlin.math.pow
 @SuppressLint("ViewConstructor")
 class HomePager(context: Context, private val feed: View, private val onScrolled: (Float) -> Unit) : ViewGroup(context) {
 
-    private val scroller = OverScroller(context, { t -> 1 - (1 - t).pow(5) })
+    private val spring = Spring(this, ::moveTo)
+
+    /** Where the pages are. Kept apart from [getScrollX], which has no fractions. */
+    private var position = 0f
+
+    /** Where the finger wants the pages, which can be past the ends. */
+    private var pulled = 0f
     private val touchSlop = ViewConfiguration.get(context).scaledPagingTouchSlop
     private val flingVelocity = FLING_DP_PER_SECOND * resources.displayMetrics.density
     private var velocityTracker: VelocityTracker? = null
@@ -43,7 +48,8 @@ class HomePager(context: Context, private val feed: View, private val onScrolled
     val pageCount get() = childCount - 1
     val showsFeed get() = currentPage == FEED_PAGE
 
-    private val maxScroll get() = (pageCount - 1).coerceAtLeast(0) * width
+    private val firstScroll get() = (FEED_PAGE * width).toFloat()
+    private val maxScroll get() = ((pageCount - 1).coerceAtLeast(0) * width).toFloat()
 
     /**
      * From 0, pages against each other, to 1: pages as separate cards, and one with a plus after the last page.
@@ -56,6 +62,7 @@ class HomePager(context: Context, private val feed: View, private val onScrolled
             invalidate()
         }
     private val density = resources.displayMetrics.density
+    private val maxStretch = MAX_STRETCH_DP * density
     private val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val plusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
@@ -103,24 +110,18 @@ class HomePager(context: Context, private val feed: View, private val onScrolled
 
     fun pageAt(page: Int): View? = getChildAt(page + 1)
 
-    fun goToPage(page: Int, animate: Boolean = true) {
+    /** [velocity] is how fast the pages already move, in pixels per second. */
+    fun goToPage(page: Int, animate: Boolean = true, velocity: Float = 0f) {
         currentPage = page.coerceIn(FEED_PAGE, (pageCount - 1).coerceAtLeast(0))
         updateAccessibility()
-        val target = currentPage * width
-        scroller.forceFinished(true)
-        if (animate && ValueAnimator.areAnimatorsEnabled() && target != scrollX) {
-            scroller.startScroll(scrollX, 0, target - scrollX, 0, SETTLE_MS)
-            postInvalidateOnAnimation()
-        } else {
-            scrollTo(target, 0)
-        }
+        spring.start(position, target, velocity, animate) {}
     }
 
-    override fun computeScroll() {
-        if (scroller.computeScrollOffset()) {
-            scrollTo(scroller.currX, 0)
-            postInvalidateOnAnimation()
-        }
+    private val target get() = (currentPage * width).toFloat()
+
+    private fun moveTo(x: Float) {
+        position = x
+        scrollTo(x.roundToInt(), 0)
     }
 
     override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
@@ -149,8 +150,8 @@ class HomePager(context: Context, private val feed: View, private val onScrolled
                 lastX = event.x
                 startPage = currentPage
                 // Touching a page that is still settling catches it. When it is nearly there, the touch is for the page.
-                isDragging = !scroller.isFinished && abs(scroller.finalX - scrollX) > width * NEARLY_SETTLED
-                if (isDragging) scroller.forceFinished(true)
+                isDragging = abs(target - position) > width * NEARLY_SETTLED
+                if (isDragging) catchPages()
                 velocityTracker?.recycle()
                 velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
             }
@@ -160,12 +161,13 @@ class HomePager(context: Context, private val feed: View, private val onScrolled
                 val dx = event.x - downX
                 if (!isDragging && abs(dx) > touchSlop && abs(dx) > abs(event.y - downY)) {
                     isDragging = true
-                    scroller.forceFinished(true)
+                    catchPages()
                     lastX = event.x
                     parent.requestDisallowInterceptTouchEvent(true)
                 }
                 if (isDragging) {
-                    scrollTo((scrollX + lastX - event.x).toInt().coerceIn(FEED_PAGE * width, maxScroll), 0)
+                    pulled += lastX - event.x
+                    moveTo(stretch(pulled, firstScroll, maxScroll, maxStretch))
                     lastX = event.x
                 }
             }
@@ -179,12 +181,18 @@ class HomePager(context: Context, private val feed: View, private val onScrolled
         }
     }
 
+    private fun catchPages() {
+        spring.stop()
+        pulled = unstretch(position, firstScroll, maxScroll, maxStretch)
+    }
+
     private fun settle(cancelled: Boolean) {
         val velocity = velocityTracker?.takeUnless { cancelled }?.run {
             computeCurrentVelocity(1000)
             xVelocity
         } ?: 0f
-        goToPage(pageAfterSwipe(scrollX, width, startPage, velocity, flingVelocity, pageCount, FEED_PAGE))
+        val page = pageAfterSwipe(position.roundToInt(), width, startPage, velocity, flingVelocity, pageCount, FEED_PAGE)
+        goToPage(page, velocity = -velocity)
     }
 
     override fun onViewAdded(child: View) {
@@ -206,6 +214,9 @@ class HomePager(context: Context, private val feed: View, private val onScrolled
         }
     }
 
+    /** Icons react to a touch at once. */
+    override fun shouldDelayChildPressedState() = false
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val height = MeasureSpec.getSize(heightMeasureSpec)
@@ -222,14 +233,14 @@ class HomePager(context: Context, private val feed: View, private val onScrolled
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        scroller.forceFinished(true)
-        scrollTo(currentPage * w, 0)
+        spring.stop()
+        moveTo((currentPage * w).toFloat())
     }
 
     companion object {
         private const val FEED_PAGE = -1
         private const val NEARLY_SETTLED = 0.1f
-        const val SETTLE_MS = 560
+        private const val MAX_STRETCH_DP = 56f
         const val FLING_DP_PER_SECOND = 550f
         const val GAP_DP = 12f
         const val CARD_RADIUS_DP = 16f

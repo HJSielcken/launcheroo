@@ -26,4 +26,13 @@ class PageSnapTest {
         assertEquals(0, settle(scrollX = 0, startPage = 0, velocityX = 900f))
         assertEquals(2, settle(scrollX = 2000, startPage = 2, velocityX = -900f))
     }
+
+    @Test
+    fun `pages move less and less past the ends`() {
+        fun at(pulled: Float) = stretch(pulled, 0f, 2000f, most = 100f)
+        assertEquals(700f, at(700f))
+        assertEquals(true, at(2100f) in 2030f..2040f)
+        assertEquals(true, at(-9000f) in -100f..-99f)
+        assertEquals(2100f, unstretch(at(2100f), 0f, 2000f, most = 100f), 0.5f)
+    }
 }

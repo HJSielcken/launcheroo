@@ -4,6 +4,9 @@ import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.graphics.Rect
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -194,6 +197,57 @@ class HomeScreenTest {
         waitUntil("the app is gone") { firstPage.childCount == before - 1 }
         device.wait(Until.findObject(By.text("Undo")), 5_000).click()
         waitUntil("the app is back") { firstPage.childCount == before }
+    }
+
+    @Test
+    fun theMenuOpensWhileTheFingerIsStillDownAndDraggingClosesIt() {
+        val from = Rect().also { firstPage.getChildAt(0).getBoundsOnScreenCompat(it) }
+        val before = onMain { activity.launcherLayout() }
+        hold(from.exactCenterX(), from.exactCenterY()) { moveTo ->
+            assertNotNull(device.wait(Until.findObject(By.text("Remove")), 5_000), "The menu waits for the finger")
+            // To the first cell of the page, which is free in the starter layout.
+            val page = Rect().also { firstPage.getBoundsOnScreenCompat(it) }
+            moveTo(page.left + page.width() / 8f, page.top + page.height() / 14f)
+            assertTrue(device.wait(Until.gone(By.text("Remove")), 5_000), "The menu stays while dragging")
+        }
+        try {
+            waitUntil("the icon is in the first cell") {
+                activity.launcherLayout().items.any { it.page == 0 && it.area.x == 0 && it.area.y == 0 } &&
+                    (0 until firstPage.childCount).all { firstPage.getChildAt(it).run { alpha == 1f && visibility == View.VISIBLE } }
+            }
+        } finally {
+            (activity.application as LauncherApp).updateLayout { before }
+        }
+    }
+
+    private fun LauncherActivity.launcherLayout() = (application as LauncherApp).layout.value!!
+
+    /** Touches a place, and lifts the finger after [then], which gets a way to move it. */
+    private fun hold(x: Float, y: Float, then: ((Float, Float) -> Unit) -> Unit) {
+        val start = SystemClock.uptimeMillis()
+        var lastX = x
+        var lastY = y
+        fun send(action: Int) {
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, lastX, lastY, 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            instrumentation.uiAutomation.injectInputEvent(event, true)
+            event.recycle()
+        }
+        send(MotionEvent.ACTION_DOWN)
+        try {
+            then { toX, toY ->
+                val fromX = lastX
+                val fromY = lastY
+                for (step in 1..20) {
+                    lastX = fromX + (toX - fromX) * step / 20
+                    lastY = fromY + (toY - fromY) * step / 20
+                    send(MotionEvent.ACTION_MOVE)
+                    SystemClock.sleep(16)
+                }
+            }
+        } finally {
+            send(MotionEvent.ACTION_UP)
+        }
     }
 
     @Test

@@ -4,9 +4,11 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.view.WindowInsets
 import android.widget.FrameLayout
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.EaseInOutSine
-import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.EaseOutCubic
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -79,7 +81,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
-import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -95,6 +96,7 @@ import nl.sielcken.launcheroo.home.pageAfterSwipe
 import nl.sielcken.launcheroo.ui.AccentColor
 import nl.sielcken.launcheroo.ui.AppCell
 import nl.sielcken.launcheroo.ui.LaunchFromView
+import nl.sielcken.launcheroo.ui.LauncherooTheme
 import nl.sielcken.launcheroo.ui.Panel
 import nl.sielcken.launcheroo.ui.PanelColor
 import nl.sielcken.launcheroo.ui.panelChanged
@@ -112,9 +114,11 @@ class SearchOverlay(
     private val icons: IconStore,
     private val onLaunch: LaunchFromView,
     private val onPick: (query: String, App) -> Unit,
-    private val onLongPress: (App) -> Unit,
+    private val onLongPress: LaunchFromView,
     /** Null when there is no app store. */
     private val onSearchStore: ((String) -> Unit)?,
+    /** How far search is open, from 0 to 1. */
+    private val onDim: (Float) -> Unit,
 ) : FrameLayout(context), Panel {
 
     private var query by mutableStateOf("")
@@ -128,7 +132,7 @@ class SearchOverlay(
     init {
         visibility = INVISIBLE
         accessibilityPaneTitle = context.getString(R.string.search_apps)
-        addView(ComposeView(context).apply { setContent { this@SearchOverlay.Content() } })
+        addView(ComposeView(context).apply { setContent { LauncherooTheme { this@SearchOverlay.Content() } } })
     }
 
     /** [covering] hides what is behind the search, such as the drawer. */
@@ -145,7 +149,7 @@ class SearchOverlay(
         alpha = 0f
         scaleX = 1f
         scaleY = 1f
-        animate().alpha(1f).setDuration(FADE_MS).withEndAction(null)
+        animate().alpha(1f).setDuration(FADE_MS).setUpdateListener { dim() }.withEndAction(null)
     }
 
     fun close(animate: Boolean = true) {
@@ -158,19 +162,24 @@ class SearchOverlay(
         if (animate) {
             pivotX = width / 2f
             pivotY = 0f
-            animate().alpha(0f).scaleX(0.8f).scaleY(0.8f).setDuration(CLOSE_MS).withEndAction { visibility = INVISIBLE }
+            // Over the drawer, search fills the screen, and a smaller one would show what is behind its edges.
+            val scale = if (covering) 1f else 0.95f
+            animate().alpha(0f).scaleX(scale).scaleY(scale).setDuration(CLOSE_MS).withEndAction { visibility = INVISIBLE }
         } else {
             visibility = INVISIBLE
+            onDim(0f)
         }
     }
+
+    private fun dim() = onDim(if (covering) 0f else alpha)
 
     @Composable
     private fun Content() {
         val apps by appFlow.collectAsState()
-        val history by historyFlow.collectAsState()
         val layout by layoutFlow.collectAsState()
-        // Ranking uses one moment in time, so icons do not move while the panel is open.
+        // Ranking uses one moment in time, so icons do not move while the panel is open or an app starts.
         val now = remember(timesOpened) { System.currentTimeMillis() }
+        val history = remember(timesOpened) { historyFlow.value }
         val found = remember(apps, history, query, now) {
             val picked = history.picks[normalizeForSearch(query)]
             searchApps(apps.orEmpty(), query, { history.score(it.id, now) }, isPick = { it.id == picked })
@@ -208,7 +217,7 @@ class SearchOverlay(
                 val unrolled = remember { Animatable(0f) }
                 LaunchedEffect(timesOpened) {
                     unrolled.snapTo(0f)
-                    unrolled.animateTo(1f, tween(UNROLL_MS, UNROLL_DELAY_MS, EaseInOutSine))
+                    unrolled.animateTo(1f, tween(UNROLL_MS, easing = EaseOutCubic))
                 }
                 Column(
                     Modifier.weight(1f, fill = false).clipToBounds().layout { measurable, constraints ->
@@ -216,7 +225,7 @@ class SearchOverlay(
                         layout(placeable.width, (placeable.height * unrolled.value).roundToInt()) {
                             placeable.place(0, 0)
                         }
-                    },
+                    }.animateContentSize(tween(RESIZE_MS)),
                 ) {
                     if (query.isBlank()) {
                         Tabs()
@@ -273,7 +282,7 @@ class SearchOverlay(
     }
 
     private suspend fun settleOn(page: Int) =
-        tabs.animateScrollToPage(page, animationSpec = tween(HomePager.SETTLE_MS, easing = Settle))
+        tabs.animateScrollToPage(page, animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
 
     /** 0 is the first tab, and 0.5 is halfway to the second. */
     private val PagerState.position get() = currentPage + currentPageOffsetFraction
@@ -359,13 +368,12 @@ class SearchOverlay(
     }
 
     private companion object {
-        /** The same slowing down as the home pages. */
-        val Settle = Easing { 1 - (1 - it).pow(5) }
-
         // Measured in Nova Launcher.
         const val FADE_MS = 85L
-        const val UNROLL_DELAY_MS = 125
-        const val UNROLL_MS = 260
-        const val CLOSE_MS = 60L
+
+        // Nova waits before the apps come, and closes in one blink.
+        const val UNROLL_MS = 200
+        const val CLOSE_MS = 120L
+        const val RESIZE_MS = 150
     }
 }
