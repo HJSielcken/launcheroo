@@ -40,16 +40,3 @@ Needs JDK 21 and the Android 17 (API 37) SDK.
 ./gradlew testDebugUnitTest      # unit tests
 ./gradlew connectedDebugAndroidTest  # tests on a running emulator or phone
 ```
-
-## Signing
-
-Without keys, a debug build uses Android's own debug key and a release build is unsigned. Set these environment
-variables to sign them. Both keystores use the alias `launcheroo`, with one password for the store and the key.
-
-| Variable | Value |
-| --- | --- |
-| `DEBUG_KEYSTORE`, `RELEASE_KEYSTORE` | Path of the keystore file |
-| `DEBUG_KEYSTORE_PASSWORD`, `RELEASE_KEYSTORE_PASSWORD` | Its password |
-
-On GitHub, add the passwords as repository secrets with the same names, and the keystore files as
-`DEBUG_KEYSTORE_BASE64` and `RELEASE_KEYSTORE_BASE64`.
