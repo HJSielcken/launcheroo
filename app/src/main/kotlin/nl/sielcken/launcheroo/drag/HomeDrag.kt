@@ -36,8 +36,8 @@ class HomeDrag(
         /** The item is held without moving. */
         fun onMenu(source: DragSource, place: RectF?)
 
-        /** The item is held against the right edge of the last page. */
-        fun onPageNeeded()
+        /** The item is held against the right edge of the last page. Returns true when a new page is on its way. */
+        fun onPageNeeded(): Boolean
     }
 
     /** Only widgets can go in the feed. */
@@ -51,7 +51,10 @@ class HomeDrag(
         override fun run() {
             val page = home.pager.currentPage + edge
             if (page < 0 && !isWidget) return
-            if (page == home.pager.pageCount) actions.onPageNeeded()
+            if (page == home.pager.pageCount && actions.onPageNeeded()) {
+                home.postDelayed(this, NEW_PAGE_MS)
+                return
+            }
             home.pager.goToPage(page)
             updateTarget() // Letting go now drops on the new page.
             home.postDelayed(this, NEXT_PAGE_MS)
@@ -179,6 +182,7 @@ class HomeDrag(
         const val SCROLL_EDGE_DP = 56f
         const val SCROLL_STEP_DP = 6f
         const val PAGE_TURN_MS = 600L
+        const val NEW_PAGE_MS = 50L
         const val NEXT_PAGE_MS = 1200L
     }
 }

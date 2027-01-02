@@ -50,7 +50,7 @@ class WidgetView(context: Context) : AppWidgetHostView(context) {
                 downY = event.y
                 // In the feed, a list first scrolls itself and then the feed. A short list leaves it all to the feed.
                 listAt(this, downX.toInt(), downY.toInt())?.let {
-                    it.isNestedScrollingEnabled = it.canScrollVertically(1) || it.canScrollVertically(-1)
+                    it.isNestedScrollingEnabled = it.canScroll
                 }
                 postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
             }
@@ -67,8 +67,10 @@ class WidgetView(context: Context) : AppWidgetHostView(context) {
         removeCallbacks(longPress)
     }
 
-    /** Whether there is a scrolling list at this point of the widget. */
-    fun hasListAt(x: Int, y: Int): Boolean = listAt(this, x, y) != null
+    /** Whether there is a list at this point of the widget that has more than it shows. */
+    fun hasListAt(x: Int, y: Int): Boolean = listAt(this, x, y)?.canScroll == true
+
+    private val View.canScroll get() = canScrollVertically(1) || canScrollVertically(-1)
 
     private fun listAt(view: View, x: Int, y: Int): View? {
         if (view.visibility != VISIBLE || !Rect(0, 0, view.width, view.height).contains(x, y)) return null
