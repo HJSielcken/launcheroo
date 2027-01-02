@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
@@ -44,12 +45,22 @@ class ResizeFrame(
 
     override fun onDraw(canvas: Canvas) {
         val bounds = boundsOf(area)
+        keepBackGestureAway(bounds)
         paint.style = Paint.Style.STROKE
         canvas.drawRoundRect(bounds, 16 * density, 16 * density, paint)
         paint.style = Paint.Style.FILL
         edges.forEach { edge ->
             val (x, y) = handle(edge, bounds)
             canvas.drawCircle(x, y, 7 * density, paint)
+        }
+    }
+
+    /** Dragging a handle at the side of the screen would otherwise go back. */
+    private fun keepBackGestureAway(bounds: RectF) {
+        val reach = (28 * density).roundToInt()
+        systemGestureExclusionRects = edges.filter { it == Edge.LEFT || it == Edge.RIGHT }.map {
+            val (x, y) = handle(it, bounds)
+            Rect(x.roundToInt() - reach, y.roundToInt() - reach, x.roundToInt() + reach, y.roundToInt() + reach)
         }
     }
 
