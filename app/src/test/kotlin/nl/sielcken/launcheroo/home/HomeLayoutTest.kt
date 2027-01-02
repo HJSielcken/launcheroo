@@ -19,6 +19,16 @@ class HomeLayoutTest {
         .add(AppItem("mail"), 0, next)
         .add(FolderItem("Music", listOf("player", "radio")), DOCK, topLeft)
 
+    @Test
+    fun `placed apps are listed once, from the dock to the last page`() {
+        val more = layout
+            .add(AppItem("radio"), 1, topLeft)
+            .add(AppItem("clock"), 0, CellArea(0, 2))
+            .add(WidgetItem("weather"), 0, CellArea(0, 4))
+            .add(FolderItem("Games", listOf("chess")), DRAWER, topLeft)
+        assertEquals(listOf("player", "radio", "maps", "mail", "clock"), more.placedApps)
+    }
+
     private fun target(source: DragSource, page: Int, x: Float, y: Float) =
         dropTarget(layout, grids, source, DragPoint(page, x, y))
 
