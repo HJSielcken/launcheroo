@@ -19,7 +19,8 @@ class VerticalSwipes(context: Context, private val listener: Listener) {
         fun onSwipeEnd(velocityY: Float)
     }
 
-    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    /** Twice the usual distance, so a sloppy tap still opens an app. */
+    private val swipeSlop = 2 * ViewConfiguration.get(context).scaledTouchSlop
     private var velocityTracker: VelocityTracker? = null
     private var downX = 0f
     private var downY = 0f
@@ -45,7 +46,7 @@ class VerticalSwipes(context: Context, private val listener: Listener) {
             MotionEvent.ACTION_MOVE -> {
                 velocityTracker?.addMovement(event)
                 val dy = event.y - downY
-                if (!taken && !swiping && abs(dy) > touchSlop && abs(dy) > abs(event.x - downX)) {
+                if (!taken && !swiping && abs(dy) > swipeSlop && abs(dy) > abs(event.x - downX)) {
                     swiping = true
                     lastY = event.y
                     following = listener.onSwipeStart(downX, downY, up = dy < 0)

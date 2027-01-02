@@ -49,6 +49,6 @@ class UndoBar(context: Context) : TextView(context) {
     }
 
     private companion object {
-        const val SHOW_MS = 6000L
+        const val SHOW_MS = 8000L
     }
 }

@@ -5,6 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,6 +34,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -181,9 +185,18 @@ fun SettingsPanel(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SearchField(query: String, onQuery: (String) -> Unit, onSearching: (Boolean) -> Unit, modifier: Modifier) {
     val hint = stringResource(R.string.search_settings)
+    var focused by remember { mutableStateOf(false) }
+    val keyboard = WindowInsets.isImeVisible
+    var keyboardSeen by remember(focused) { mutableStateOf(false) }
+    // The live preview comes back once the keyboard closes.
+    LaunchedEffect(focused, keyboard) {
+        if (keyboard) keyboardSeen = true
+        onSearching(focused && (keyboard || !keyboardSeen))
+    }
     Row(
         modifier.height(48.dp).background(Color(0xFF2E2E2E), RoundedCornerShape(22.dp)),
         verticalAlignment = Alignment.CenterVertically,
@@ -202,7 +215,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, onSearching: (
             },
             modifier = Modifier
                 .weight(1f)
-                .onFocusChanged { onSearching(it.isFocused) }
+                .onFocusChanged { focused = it.isFocused }
                 .semantics { contentDescription = hint }
                 .testTag("settings_search"),
         )

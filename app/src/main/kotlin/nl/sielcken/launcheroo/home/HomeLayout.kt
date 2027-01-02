@@ -69,10 +69,14 @@ data class HomeLayout(
 
     fun place(id: Long, page: Int, area: CellArea) = edit(id) { it.copy(page = page, area = area) }
 
-    /** The first place with room for [width] by [height], looking on [startPage] and the pages after it. */
+    /**
+     * The first place with room for [width] by [height], looking on [startPage] and the pages after it.
+     * Icons start at the bottom, where a thumb reaches them, and widgets at the top.
+     */
     fun firstFree(width: Int, height: Int, startPage: Int, grids: HomeGrids): Pair<Int, CellArea>? {
+        val rows = 0..grids.page.unitsY - height step UNITS_PER_CELL
         for (page in startPage until pages) {
-            for (y in 0..grids.page.unitsY - height step UNITS_PER_CELL) {
+            for (y in if (height <= UNITS_PER_CELL) rows.reversed() else rows) {
                 for (x in 0..grids.page.unitsX - width step UNITS_PER_CELL) {
                     val area = CellArea(x, y, width, height)
                     if (isFree(page, area, grids)) return page to area

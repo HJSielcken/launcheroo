@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,22 +22,20 @@ import androidx.compose.ui.unit.dp
 import nl.sielcken.launcheroo.R
 import nl.sielcken.launcheroo.home.FolderItem
 import nl.sielcken.launcheroo.ui.LauncherooTheme
+import nl.sielcken.launcheroo.ui.NameField
 
 @Composable
 fun EditFolderDialog(folder: FolderItem, onDismiss: () -> Unit, onDone: (FolderItem) -> Unit) = LauncherooTheme {
     var name by remember { mutableStateOf(folder.name) }
     var tapOpensFirst by remember { mutableStateOf(folder.tapOpensFirst) }
     var swipeOpens by remember { mutableStateOf(folder.swipeOpens) }
+    fun save() = onDone(folder.copy(name = name.trim(), tapOpensFirst = tapOpensFirst, swipeOpens = swipeOpens))
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.edit_folder)) },
         text = {
             Column {
-                OutlinedTextField(
-                    name, { name = it },
-                    label = { Text(stringResource(R.string.folder_name)) },
-                    singleLine = true,
-                )
+                NameField(name, { name = it }, ::save, openKeyboard = true)
                 // One of the two must open the folder, or its other apps are out of reach.
                 SwitchRow(stringResource(R.string.tap_opens_first), tapOpensFirst) {
                     tapOpensFirst = it
@@ -51,9 +48,7 @@ fun EditFolderDialog(folder: FolderItem, onDismiss: () -> Unit, onDone: (FolderI
             }
         },
         confirmButton = {
-            TextButton({
-                onDone(folder.copy(name = name.trim(), tapOpensFirst = tapOpensFirst, swipeOpens = swipeOpens))
-            }) { Text(stringResource(R.string.done)) }
+            TextButton(::save) { Text(stringResource(R.string.done)) }
         },
         dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } },
     )

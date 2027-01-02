@@ -19,8 +19,8 @@ class FitTest {
             .add(AppItem("mail"), 0, CellArea(6, 12))
             .add(AppItem("phone"), DOCK, CellArea(8, 0))
         val fitted = layout.fit(small)
-        assertEquals(CellArea(2, 0), fitted[2]?.area)
-        assertEquals(0 to CellArea(4, 0), fitted[3]?.run { page to area })
+        assertEquals(CellArea(0, 4), fitted[2]?.area)
+        assertEquals(0 to CellArea(2, 4), fitted[3]?.run { page to area })
     }
 
     @Test
@@ -47,7 +47,7 @@ class FitTest {
         val maps = layout.items.single()
         assertEquals(layout, layout.remove(1).restore(maps, small))
         val taken = HomeLayout(items = listOf(PlacedItem(2, 0, CellArea(0, 0), AppItem("mail"))))
-        assertEquals(CellArea(2, 0), taken.restore(maps, small)[1]?.area)
+        assertEquals(CellArea(0, 4), taken.restore(maps, small)[1]?.area)
     }
 
     @Test

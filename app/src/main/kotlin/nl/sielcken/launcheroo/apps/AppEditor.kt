@@ -35,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -45,6 +44,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nl.sielcken.launcheroo.R
 import nl.sielcken.launcheroo.ui.LauncherooTheme
+import nl.sielcken.launcheroo.ui.NameField
 
 /** A dialog to change the name and icon of an app. */
 @SuppressLint("ViewConstructor")
@@ -80,6 +80,10 @@ class AppEditor(
         var name by remember { mutableStateOf(app.label) }
         var icon by remember { mutableStateOf(app.edit.icon) }
         var choosing by remember { mutableStateOf(false) }
+        fun save() {
+            close()
+            onDone(app.id, name.trim().takeIf { it.isNotEmpty() && it != app.originalLabel }, icon)
+        }
         AlertDialog(
             onDismissRequest = { if (choosing) choosing = false else close() },
             title = { Text(stringResource(if (choosing) R.string.change_icon else R.string.edit_folder)) },
@@ -97,13 +101,7 @@ class AppEditor(
                                 Modifier.clickable(onClickLabel = stringResource(R.string.change_icon)) { choosing = true }
                                     .padding(end = 12.dp).size(56.dp),
                             )
-                            OutlinedTextField(
-                                name, { name = it },
-                                label = { Text(stringResource(R.string.folder_name)) },
-                                placeholder = { Text(app.originalLabel) },
-                                singleLine = true,
-                                modifier = Modifier.testTag("edit_name"),
-                            )
+                            NameField(name, { name = it }, ::save, hint = app.originalLabel)
                         }
                         Row(Modifier.padding(top = 8.dp)) {
                             TextButton({ choosing = true }) { Text(stringResource(R.string.change_icon)) }
@@ -120,10 +118,7 @@ class AppEditor(
             },
             confirmButton = {
                 if (!choosing) {
-                    TextButton({
-                        close()
-                        onDone(app.id, name.trim().takeIf { it.isNotEmpty() && it != app.originalLabel }, icon)
-                    }) { Text(stringResource(R.string.done)) }
+                    TextButton(::save) { Text(stringResource(R.string.done)) }
                 }
             },
             dismissButton = {

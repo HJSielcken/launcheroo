@@ -50,7 +50,7 @@
     <string name="dock_swipe_up">Swipe up on dock</string>
     <string name="action_none">None</string>
     <string name="action_search">App search</string>
-    <string name="action_drawer">All apps</string>
+    <string name="action_drawer">App drawer</string>
     <string name="action_notifications">Notifications</string>
     <string name="action_app">App…</string>
     <string name="fewer">%1$s: less</string>

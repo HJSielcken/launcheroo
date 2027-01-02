@@ -19,7 +19,7 @@ It has no ads, no tracking and no internet permission.
 | Gesture | Opens |
 | --- | --- |
 | Swipe up | App search |
-| Swipe up on the dock | All apps |
+| Swipe up on the dock | App drawer |
 | Swipe down | Notifications |
 | Long press | Menu |
 

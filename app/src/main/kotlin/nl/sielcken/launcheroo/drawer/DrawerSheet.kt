@@ -45,6 +45,7 @@ class DrawerSheet(
 ) : FrameLayout(context) {
 
     private val flingVelocity = FLING_DP_PER_SECOND * resources.displayMetrics.density
+    private val openVelocity = OPEN_DP_PER_SECOND * resources.displayMetrics.density
     private val content = ComposeView(context)
     private var animator: ValueAnimator? = null
 
@@ -97,11 +98,11 @@ class DrawerSheet(
 
     fun endDrag(velocityY: Float) = settle(
         open = when {
-            velocityY < -flingVelocity -> true
+            velocityY < -openVelocity -> true
             velocityY > flingVelocity -> false
-            // Pulling the open drawer down needs less than opening it, which needs half the screen.
+            // Pulling the open drawer down needs less than opening it.
             isOpen -> translationY < height * 0.25f
-            else -> translationY < height * 0.5f
+            else -> translationY < height * 0.7f
         },
         velocityY = velocityY,
     )
@@ -165,6 +166,9 @@ class DrawerSheet(
     private companion object {
         // Measured in Nova Launcher.
         const val FLING_DP_PER_SECOND = 1150f
+
+        /** Lower than in Nova, so a calm swipe with one thumb is enough. */
+        const val OPEN_DP_PER_SECOND = 550f
         const val OPEN_MS = 300L
         const val FASTEST_OPEN_MS = 240L
         const val FASTEST_CLOSE_MS = 80L
