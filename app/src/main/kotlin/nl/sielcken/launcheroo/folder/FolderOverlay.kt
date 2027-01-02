@@ -189,7 +189,7 @@ class FolderOverlay(
                         style = TextStyle(color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 40.dp),
+                        modifier = Modifier.clickable { editing = true }.padding(horizontal = 40.dp, vertical = 8.dp),
                     )
                     Image(
                         painterResource(R.drawable.ic_more),

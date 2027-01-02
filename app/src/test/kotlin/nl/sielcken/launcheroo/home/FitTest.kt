@@ -32,6 +32,25 @@ class FitTest {
     }
 
     @Test
+    fun `removing a page takes an empty one and keeps the rest in order`() {
+        val layout = HomeLayout(pages = 3).add(AppItem("maps"), 0, CellArea(0, 0)).add(AppItem("mail"), 2, CellArea(0, 0))
+        val removed = layout.removePage()
+        assertEquals(2, removed.pages)
+        assertEquals(1, removed[2]?.page)
+        assertEquals(false, removed.canRemovePage)
+        assertEquals(removed, removed.removePage())
+    }
+
+    @Test
+    fun `a removed item returns to its place, or to a free one`() {
+        val layout = HomeLayout().add(AppItem("maps"), 0, CellArea(0, 0))
+        val maps = layout.items.single()
+        assertEquals(layout, layout.remove(1).restore(maps, small))
+        val taken = HomeLayout(items = listOf(PlacedItem(2, 0, CellArea(0, 0), AppItem("mail"))))
+        assertEquals(CellArea(2, 0), taken.restore(maps, small)[1]?.area)
+    }
+
+    @Test
     fun `a page in use is never removed`() {
         val layout = HomeLayout().add(AppItem("maps"), 1, CellArea(0, 0))
         assertEquals(2, layout.withPages(1).pages)

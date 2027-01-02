@@ -89,6 +89,7 @@ class SearchOverlay(
 
     private var query by mutableStateOf("")
     private var tab by mutableStateOf(SearchTab.FREQUENT)
+    private var covering by mutableStateOf(false)
     private var timesOpened by mutableIntStateOf(0)
 
     var isOpen = false
@@ -99,8 +100,10 @@ class SearchOverlay(
         addView(ComposeView(context).apply { setContent { this@SearchOverlay.Content() } })
     }
 
-    fun open() {
+    /** [covering] hides what is behind the search, such as the drawer. */
+    fun open(covering: Boolean) {
         if (isOpen) return
+        this.covering = covering
         isOpen = true
         query = ""
         tab = SearchTab.FREQUENT
@@ -144,6 +147,7 @@ class SearchOverlay(
         Box(
             Modifier
                 .fillMaxSize()
+                .background(if (covering) PanelColor else Color.Transparent)
                 .clickable(remember { MutableInteractionSource() }, indication = null) { close() }
                 .statusBarsPadding()
                 .imePadding()

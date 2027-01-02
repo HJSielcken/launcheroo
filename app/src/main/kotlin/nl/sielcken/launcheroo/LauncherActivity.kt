@@ -3,6 +3,7 @@ package nl.sielcken.launcheroo
 import android.annotation.SuppressLint
 import android.app.ActivityOptions
 import android.app.AlertDialog
+import android.app.WallpaperColors
 import android.app.WallpaperManager
 import android.app.role.RoleManager
 import android.appwidget.AppWidgetProviderInfo
@@ -15,14 +16,18 @@ import android.graphics.Bitmap
 import android.graphics.Picture
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Process
 import android.os.UserManager
 import android.provider.MediaStore
 import android.util.Log
+import android.view.Gravity
 import android.view.Menu
 import android.view.View
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowInsetsController
 import android.widget.FrameLayout
 import android.widget.PopupMenu
 import android.widget.Toast
@@ -30,6 +35,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
+import androidx.core.graphics.drawable.toBitmap
+import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -45,6 +52,7 @@ import nl.sielcken.launcheroo.apps.App
 import nl.sielcken.launcheroo.apps.IconStore
 import nl.sielcken.launcheroo.apps.IconStyle
 import nl.sielcken.launcheroo.apps.renderFolderIcon
+import nl.sielcken.launcheroo.apps.shortcutsOf
 import nl.sielcken.launcheroo.drag.DragLayer
 import nl.sielcken.launcheroo.drag.HomeDrag
 import nl.sielcken.launcheroo.drawer.DrawerSheet
@@ -75,6 +83,7 @@ import nl.sielcken.launcheroo.settings.SettingsOverlay
 import nl.sielcken.launcheroo.settings.SettingsPages
 import nl.sielcken.launcheroo.settings.Swipe
 import nl.sielcken.launcheroo.settings.SwipeAction
+import nl.sielcken.launcheroo.ui.UndoBar
 import nl.sielcken.launcheroo.widget.ResizeFrame
 import nl.sielcken.launcheroo.widget.WidgetPicker
 import nl.sielcken.launcheroo.widget.Widgets
@@ -90,6 +99,9 @@ class LauncherActivity : ComponentActivity() {
     private val novaFile = registerForActivityResult(OpenDocument()) { uri -> if (uri != null) importNovaFrom(uri) }
     private var resizeFrame: View? = null
     private var openMenu: PopupMenu? = null
+
+    /** Can still be put back. */
+    private var removed: PlacedItem? = null
     private lateinit var content: DragLayer
     private lateinit var home: HomeView
     private lateinit var icons: IconStore
@@ -118,14 +130,23 @@ class LauncherActivity : ComponentActivity() {
         ).also(content::addView)
     }
 
+    private val undoBar by lazy {
+        UndoBar(this).also { bar ->
+            val margin = home.dock.height + home.paddingBottom + (16 * resources.displayMetrics.density).toInt()
+            val place = FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+            content.addView(bar, place.apply { bottomMargin = margin })
+        }
+    }
+
     private val widgetPicker by lazy {
         WidgetPicker(this, { widgets.cellsOf(it, home.grids, cellWidth, cellHeight) }, ::addWidget)
             .also(content::addView)
     }
     private val settingsOverlay by lazy {
         val pages = SettingsPages(
-            count = launcherApp.layout.filterNotNull().map { it.pages },
-            onChange = { count -> launcherApp.updateLayout { it.withPages(count) } },
+            layout = launcherApp.layout.filterNotNull(),
+            onAdd = { launcherApp.updateLayout { it.withPages(it.pages + 1) } },
+            onRemove = { launcherApp.updateLayout { it.removePage() } },
         )
         val novaImport = SettingsImport(
             canUndo = launcherApp.beforeImport.map { it.layout != null },
@@ -189,7 +210,8 @@ class LauncherActivity : ComponentActivity() {
         // While the grid is being changed, items that no longer fit only move in the preview.
         val layout = saved.fit(home.grids)
         home.show(layout.pages, withContext(Dispatchers.Default) { looksOf(layout) })
-        val before = launcherApp.beforeImport.value.layout?.items.orEmpty() // An undo brings these back.
+        // An undo brings these back.
+        val before = launcherApp.beforeImport.value.layout?.items.orEmpty() + listOfNotNull(removed)
         widgets.deleteUnused((layout.items + before).mapNotNullTo(HashSet()) { (it.item as? WidgetItem)?.widgetId })
         WallpaperManager.getInstance(this)
             .setWallpaperOffsetSteps(1f / (layout.pages - 1).coerceAtLeast(1), 1f)
@@ -197,6 +219,12 @@ class LauncherActivity : ComponentActivity() {
         search
         folder
         settingsOverlay
+        if (!watchesWallpaper) {
+            watchesWallpaper = true
+            val wallpaper = WallpaperManager.getInstance(this)
+            wallpaper.addOnColorsChangedListener(wallpaperColors, home.handler)
+            useWallpaperColors(withContext(Dispatchers.IO) { wallpaper.getWallpaperColors(WallpaperManager.FLAG_SYSTEM) })
+        }
         icons.prepare(installed)
     }
 
@@ -241,6 +269,11 @@ class LauncherActivity : ComponentActivity() {
     @Deprecated("Widget setup screens can only answer this way.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (!widgets.onActivityResult(requestCode, resultCode)) super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        WallpaperManager.getInstance(this).removeOnColorsChangedListener(wallpaperColors)
     }
 
     override fun onStop() {
@@ -359,7 +392,7 @@ class LauncherActivity : ComponentActivity() {
         return Bitmap.createBitmap(picture)
     }
 
-    private fun showHomeMenu() = showPopup {
+    private fun showHomeMenu() = showPopup(aroundFinger()) {
         item(R.string.widgets) {
             widgetPicker.bringToFront()
             widgetPicker.open()
@@ -486,10 +519,34 @@ class LauncherActivity : ComponentActivity() {
         folder.open(id, item, item.appIds.mapNotNull { apps[it] }, icon, home.boundsOf(home.pager))
     }
 
+    private var wallpaperIsLight = false
+    private val wallpaperColors = WallpaperManager.OnColorsChangedListener { colors, which ->
+        if (which and WallpaperManager.FLAG_SYSTEM != 0) useWallpaperColors(colors)
+    }
+
+    private fun useWallpaperColors(colors: WallpaperColors?) {
+        wallpaperIsLight = (colors?.colorHints ?: 0) and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0
+        updateBars(overWallpaper = !drawer.isOpen)
+    }
+
+    /** Dark status icons on a light wallpaper, light ones everywhere else. */
+    private fun updateBars(overWallpaper: Boolean) {
+        val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        val wanted = if (overWallpaper && wallpaperIsLight) mask else 0
+        if (wanted == shownBars) return
+        shownBars = wanted
+        window.insetsController?.setSystemBarsAppearance(wanted, mask)
+    }
+
+    private var shownBars = 0
+    private var watchesWallpaper = false
+
     /** Home moves up a little and disappears while the drawer comes up. */
     private fun fadeHome(progress: Float) {
         home.alpha = (1 - progress * 3).coerceAtLeast(0f)
         home.translationY = -progress * home.height * 0.1f
+        updateBars(overWallpaper = progress < 0.5f)
     }
 
     private fun openDrawerFolder(id: Long, icon: Rect) {
@@ -506,7 +563,9 @@ class LauncherActivity : ComponentActivity() {
             is DragSource.NewApp -> apps[source.appId]
             is DragSource.InFolder -> apps[source.appId]
         }
-        showPopup {
+        val onHome = placed?.let { home.viewOf(it.id) }?.let(home::boundsOf)
+        showPopup(onHome ?: aroundFinger()) {
+            if (app != null) shortcuts(app)
             if (placed?.item is WidgetItem) item(R.string.resize) { startResize(placed) }
             if (placed?.item is FolderItem) {
                 item(R.string.edit_folder) {
@@ -515,7 +574,7 @@ class LauncherActivity : ComponentActivity() {
                 }
             }
             when (source) {
-                is DragSource.OnHome -> item(R.string.remove) { launcherApp.updateLayout { it.remove(source.id) } }
+                is DragSource.OnHome -> item(R.string.remove) { placed?.let(::removeWithUndo) }
                 is DragSource.InFolder -> item(R.string.remove) {
                     folder.close()
                     launcherApp.updateLayout { it.removeFromFolder(source.folderId, source.appId) }
@@ -537,6 +596,33 @@ class LauncherActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun removeWithUndo(item: PlacedItem) {
+        undoBar.show(
+            onUndo = { launcherApp.updateLayout { it.restore(item, home.grids) } },
+            onExpired = { removed = null },
+        )
+        removed = item
+        launcherApp.updateLayout { it.remove(item.id) }
+    }
+
+    private fun MenuBuilder.shortcuts(app: App) {
+        val launcherApps = getSystemService(LauncherApps::class.java)
+        val iconSize = (24 * resources.displayMetrics.density).toInt()
+        shortcutsOf(app, launcherApps).forEach { shortcut ->
+            val icon = launcherApps.getShortcutIconDrawable(shortcut, resources.displayMetrics.densityDpi)
+            val name = (shortcut.shortLabel ?: shortcut.longLabel ?: return@forEach).toString()
+            item(name, icon?.toBitmap(iconSize, iconSize)?.toDrawable(resources)) {
+                try {
+                    launcherApps.startShortcut(shortcut, null, null)
+                    launcherApp.recordLaunch(app)
+                } catch (e: ActivityNotFoundException) {
+                    Log.w(TAG, "The shortcut no longer exists", e)
+                }
+            }
+        }
+        startGroup()
     }
 
     private fun MenuBuilder.drawerFolderMenu(appId: String) {
@@ -566,27 +652,46 @@ class LauncherActivity : ComponentActivity() {
     }
 
     private inner class MenuBuilder(private val menu: Menu) {
+        private var group = 0
+
+        /** Draws a line before the next item. */
+        fun startGroup() {
+            group++
+        }
+
         fun submenu(title: Int, build: MenuBuilder.() -> Unit) = MenuBuilder(menu.addSubMenu(title)).build()
 
         fun item(title: Int, action: () -> Unit) = item(getString(title), action)
 
-        fun item(title: String, action: () -> Unit) {
-            menu.add(title).setOnMenuItemClickListener {
+        fun item(title: String, action: () -> Unit) = item(title, null, action)
+
+        fun item(title: String, icon: Drawable?, action: () -> Unit) {
+            menu.add(group, Menu.NONE, Menu.NONE, title).setIcon(icon).setOnMenuItemClickListener {
                 action()
                 true
             }
         }
     }
 
-    /** Shows a menu where the finger last touched the screen. */
-    private fun showPopup(build: MenuBuilder.() -> Unit) {
-        menuAnchor.x = content.touchX
-        menuAnchor.y = content.touchY
+    /** As high as an icon, so a menu below it does not cover what was pressed. */
+    private fun aroundFinger(): Rect {
+        val x = content.touchX.toInt()
+        val y = content.touchY.toInt()
+        return Rect(x, y - home.iconSizePx / 2, x + 1, y + home.iconSizePx / 2)
+    }
+
+    /** Shows a menu below [area], or above it when there is no room. */
+    private fun showPopup(area: Rect, build: MenuBuilder.() -> Unit) {
+        menuAnchor.layoutParams = FrameLayout.LayoutParams(area.width(), area.height())
+        menuAnchor.x = area.left.toFloat()
+        menuAnchor.y = area.top.toFloat()
         val popup = PopupMenu(this, menuAnchor)
+        popup.setForceShowIcon(true)
+        popup.menu.setGroupDividerEnabled(true)
         MenuBuilder(popup.menu).build()
         popup.setOnDismissListener { openMenu = null }
         openMenu = popup
-        popup.show()
+        menuAnchor.post { if (openMenu === popup) popup.show() }
     }
 
     private fun openSettings() {
@@ -597,7 +702,7 @@ class LauncherActivity : ComponentActivity() {
 
     private fun openSearch() {
         search.bringToFront()
-        search.open()
+        search.open(covering = drawer.isOpen)
     }
 
     /** Android has no public call for this; launchers use this one with the EXPAND_STATUS_BAR permission. */

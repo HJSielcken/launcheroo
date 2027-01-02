@@ -36,11 +36,14 @@ class HomeDrag(
 
     private var target: DropTarget? = null
     private var edge = 0
+    private var lastX = 0f
+    private var lastY = 0f
     private val turnPage = object : Runnable {
         override fun run() {
             if (edge > 0 && home.pager.currentPage == home.pager.childCount - 1) actions.onPageNeeded()
             home.pager.goToPage(home.pager.currentPage + edge)
-            home.postDelayed(this, PAGE_TURN_MS)
+            updateTarget() // Letting go now drops on the new page.
+            home.postDelayed(this, NEXT_PAGE_MS)
         }
     }
 
@@ -50,8 +53,14 @@ class HomeDrag(
     }
 
     override fun onDragMove(x: Float, y: Float) {
+        lastX = x
+        lastY = y
         updateEdge(x)
-        val found = dropTarget(actions.layout, home.grids, source, home.pointAt(x, y))
+        updateTarget()
+    }
+
+    private fun updateTarget() {
+        val found = dropTarget(actions.layout, home.grids, source, home.pointAt(lastX, lastY))
         if (found == target) return
         target = found
         if (found != null) home.performHapticFeedback(HapticFeedbackConstants.SEGMENT_FREQUENT_TICK)
@@ -103,5 +112,6 @@ class HomeDrag(
     private companion object {
         const val EDGE_DP = 20f
         const val PAGE_TURN_MS = 600L
+        const val NEXT_PAGE_MS = 1200L
     }
 }

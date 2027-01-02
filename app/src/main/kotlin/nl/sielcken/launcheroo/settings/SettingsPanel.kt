@@ -3,7 +3,6 @@ package nl.sielcken.launcheroo.settings
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,12 +16,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -63,6 +64,7 @@ import kotlinx.coroutines.withContext
 import nl.sielcken.launcheroo.R
 import nl.sielcken.launcheroo.apps.App
 import nl.sielcken.launcheroo.apps.installedIconPacks
+import nl.sielcken.launcheroo.home.HomeLayout
 import nl.sielcken.launcheroo.ui.AccentColor
 import nl.sielcken.launcheroo.ui.PanelColor
 import kotlin.math.roundToInt
@@ -71,7 +73,7 @@ import kotlin.math.roundToInt
 class SettingsImport(val canUndo: Flow<Boolean>, val onImport: () -> Unit, val onUndo: () -> Unit)
 
 /** The number of home pages is part of the layout, not of the settings. */
-class SettingsPages(val count: Flow<Int>, val onChange: (Int) -> Unit)
+class SettingsPages(val layout: Flow<HomeLayout>, val onAdd: () -> Unit, val onRemove: () -> Unit)
 
 /** One row. [related] are words that also find it. */
 private class Setting(val group: Int, val name: Int, val related: Int, val row: @Composable () -> Unit)
@@ -90,7 +92,7 @@ fun SettingsPanel(
 ) {
     val settings by settingsFlow.collectAsState()
     val apps = appFlow.collectAsState().value.orEmpty()
-    val pageCount by pages.count.collectAsState(1)
+    val layout by pages.layout.collectAsState(HomeLayout())
     val canUndo by novaImport.canUndo.collectAsState(false)
 
     val all = listOfNotNull(
@@ -101,7 +103,11 @@ fun SettingsPanel(
             Stepper(R.string.rows, settings.rows, Settings.ROWS) { n -> onChange { it.copy(rows = n) } }
         },
         Setting(R.string.home_screen, R.string.pages, R.string.find_pages) {
-            Stepper(R.string.pages, pageCount, 1..Settings.MAX_PAGES, pages.onChange)
+            // Pages with something on them cannot be removed.
+            val fewest = if (layout.canRemovePage) 1 else layout.pages
+            Stepper(R.string.pages, layout.pages, fewest..maxOf(fewest, Settings.MAX_PAGES)) { n ->
+                if (n > layout.pages) pages.onAdd() else pages.onRemove()
+            }
         },
         Setting(R.string.home_screen, R.string.app_names, R.string.find_app_names) {
             Toggle(R.string.app_names, settings.homeLabels) { on -> onChange { it.copy(homeLabels = on) } }
@@ -274,7 +280,7 @@ private fun IconPackRow(selected: String?, onPick: (String?) -> Unit) {
     )
     if (open) {
         val choices = listOf(null to none) + packs
-        ChoiceDialog(R.string.icon_pack, choices.map { it.second }, { open = false }) { onPick(choices[it].first) }
+        ChoiceDialog(R.string.icon_pack, choices.map { it.second }, choices.indexOfFirst { it.first == selected }, { open = false }) { onPick(choices[it].first) }
     }
 }
 
@@ -290,13 +296,13 @@ private fun SwipeRow(title: Int, swipe: Swipe, apps: List<App>, onPick: (Swipe) 
             ?: names[swipe.action.ordinal],
     )
     if (choosing) {
-        ChoiceDialog(title, names, { choosing = false }) {
+        ChoiceDialog(title, names, swipe.action.ordinal, { choosing = false }) {
             val action = SwipeAction.entries[it]
             if (action == SwipeAction.APP) choosingApp = true else onPick(Swipe(action))
         }
     }
     if (choosingApp) {
-        ChoiceDialog(title, apps.map { it.label }, { choosingApp = false }) {
+        ChoiceDialog(title, apps.map { it.label }, apps.indexOfFirst { it.id == swipe.appId }, { choosingApp = false }) {
             onPick(Swipe(SwipeAction.APP, apps[it].id))
         }
     }
@@ -312,19 +318,29 @@ private val SwipeAction.title
     }
 
 @Composable
-private fun ChoiceDialog(title: Int, choices: List<String>, onDismiss: () -> Unit, onPick: (Int) -> Unit) = AlertDialog(
+private fun ChoiceDialog(
+    title: Int,
+    choices: List<String>,
+    selected: Int,
+    onDismiss: () -> Unit,
+    onPick: (Int) -> Unit,
+) = AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text(stringResource(title)) },
     text = {
         LazyColumn {
             items(choices.size) { index ->
-                Box(
-                    contentAlignment = Alignment.CenterStart,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
-                        onDismiss()
-                        onPick(index)
-                    },
-                ) { Text(choices[index]) }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        .selectable(index == selected, role = Role.RadioButton) {
+                            onDismiss()
+                            onPick(index)
+                        },
+                ) {
+                    RadioButton(index == selected, onClick = null)
+                    Text(choices[index], Modifier.padding(start = 12.dp))
+                }
             }
         }
     },

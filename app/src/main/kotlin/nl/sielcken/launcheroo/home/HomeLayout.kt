@@ -110,6 +110,21 @@ data class HomeLayout(
     /** Sets the number of pages, but never removes a page that has something on it. */
     fun withPages(count: Int) = copy(pages = maxOf(count, 1, (items.maxOfOrNull { it.page } ?: 0) + 1))
 
+    /** The last page with nothing on it, or null. */
+    private val emptyPage get() = (pages - 1 downTo 0).find { page -> items.none { it.page == page } }
+
+    val canRemovePage get() = pages > 1 && emptyPage != null
+
+    /** Removes the last empty page. Pages after it move up. */
+    fun removePage(): HomeLayout {
+        val empty = emptyPage?.takeIf { pages > 1 } ?: return this
+        return copy(items = items.map { if (it.page > empty) it.copy(page = it.page - 1) else it }, pages = pages - 1)
+    }
+
+    /** Puts a removed item back, in its old place if that is still free. */
+    fun restore(item: PlacedItem, grids: HomeGrids) =
+        if (get(item.id) != null) this else copy(items = items + item).fit(grids)
+
     /** Two items of the same size trade places. */
     fun swap(first: Long, second: Long): HomeLayout {
         val a = get(first) ?: return this
