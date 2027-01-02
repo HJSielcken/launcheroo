@@ -150,7 +150,7 @@ class HomePager(context: Context, private val onScrolled: (Float) -> Unit) : Vie
         scrollTo(currentPage * w, 0)
     }
 
-    private companion object {
+    companion object {
         const val SETTLE_MS = 560
         const val FLING_DP_PER_SECOND = 550f
     }
