@@ -233,6 +233,10 @@ class LauncherActivity : ComponentActivity() {
             feedShown = true
         }
         home.show(layout.pages, looks)
+        pageToReveal?.takeIf { it < layout.pages }?.let {
+            pageToReveal = null
+            home.pager.goToPage(it)
+        }
         // An undo brings these back.
         val before = launcherApp.beforeImport.value.layout?.items.orEmpty() + listOfNotNull(removed)
         widgets.deleteUnused((layout.items + before).mapNotNullTo(HashSet()) { (it.item as? WidgetItem)?.widgetId })
@@ -420,9 +424,12 @@ class LauncherActivity : ComponentActivity() {
         return Bitmap.createBitmap(picture)
     }
 
-    private fun showHomeMenu() = showPopup(aroundFinger()) {
+    private fun showHomeMenu() = showPopup(aroundFinger()) { homeMenu() }
+
+    private fun MenuBuilder.homeMenu() {
         item(R.string.action_drawer) { drawer.open() }
         item(R.string.widgets, ::openWidgetPicker)
+        item(R.string.add_page, ::addPage)
         item(R.string.settings, ::openSettings)
         item(R.string.wallpaper) { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
     }
@@ -434,17 +441,25 @@ class LauncherActivity : ComponentActivity() {
 
     private fun addToHome(appId: String) {
         val startPage = home.pager.currentPage.coerceAtLeast(0)
-        val place = launcherApp.layout.value?.firstFree(UNITS_PER_CELL, UNITS_PER_CELL, startPage, home.grids)
-        if (place == null) {
-            Toast.makeText(this, R.string.no_room, Toast.LENGTH_LONG).show()
-            return
-        }
         folder.close()
         search.close()
         drawer.close()
-        home.pager.goToPage(place.first)
-        launcherApp.updateLayout { it.add(AppItem(appId), place.first, place.second) }
+        addAndReveal { it.addWhereFree(AppItem(appId), UNITS_PER_CELL, UNITS_PER_CELL, startPage, home.grids) }
     }
+
+    private fun addPage() = launcherApp.updateLayout { layout ->
+        pageToReveal = layout.pages
+        layout.copy(pages = layout.pages + 1)
+    }
+
+    /** Adds one item to home and goes to the page where it landed. */
+    private fun addAndReveal(add: (HomeLayout) -> HomeLayout) = launcherApp.updateLayout { layout ->
+        add(layout).also { if (it != layout) pageToReveal = it.items.last().page }
+    }
+
+    /** Waits until the page exists. Written while the layout is saved, on another thread. */
+    @Volatile
+    private var pageToReveal: Int? = null
 
     private fun addWidget(info: AppWidgetProviderInfo) {
         widgetPicker.close()
@@ -458,15 +473,8 @@ class LauncherActivity : ComponentActivity() {
             }
         }
         val startPage = home.pager.currentPage
-        if (launcherApp.layout.value?.firstFree(width, height, startPage, home.grids) == null) {
-            Toast.makeText(this, R.string.no_room, Toast.LENGTH_LONG).show()
-            return
-        }
         widgets.setUp(info) { widget ->
-            launcherApp.updateLayout { layout ->
-                val (page, area) = layout.firstFree(width, height, startPage, home.grids) ?: return@updateLayout layout
-                layout.add(widget, page, area)
-            }
+            addAndReveal { it.addWhereFree(widget, width, height, startPage, home.grids) }
         }
     }
 
@@ -638,8 +646,8 @@ class LauncherActivity : ComponentActivity() {
             is DragSource.NewApp -> apps[source.appId]
             is DragSource.InFolder -> apps[source.appId]
         }
-        // A widget in the feed can be partly off screen.
-        val onHome = placed?.takeIf { it.page != FEED }?.let { home.viewOf(it.id) }?.let(home::boundsOf)
+        // A widget can fill the whole page, which leaves no room for a menu next to it.
+        val onHome = placed?.takeIf { it.item !is WidgetItem }?.let { home.viewOf(it.id) }?.let(home::boundsOf)
         showPopup(onHome ?: aroundFinger()) {
             if (app != null) shortcuts(app)
             if (placed?.item is WidgetItem) item(R.string.resize) { startResize(placed) }
@@ -684,6 +692,11 @@ class LauncherActivity : ComponentActivity() {
                         )
                     }
                 }
+            }
+            // A full page has no empty spot to press for this menu.
+            if (placed != null) {
+                startGroup()
+                submenu(R.string.home_menu) { homeMenu() }
             }
         }
     }
