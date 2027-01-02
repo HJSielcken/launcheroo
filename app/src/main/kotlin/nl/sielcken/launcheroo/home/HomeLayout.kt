@@ -59,6 +59,13 @@ data class HomeLayout(
         get() = items.filter { it.page == DRAWER && it.item is FolderItem }
             .sortedBy { (it.item as FolderItem).name.lowercase() }
 
+    /** The widgets in the feed, from top to bottom. */
+    val feed: List<PlacedItem> get() = feedFrom(first = null)
+
+    /** Of widgets that start on the same row, [first] comes first. */
+    private fun feedFrom(first: Long?) = items.filter { it.page == FEED }
+        .sortedWith(compareBy({ it.area.y }, { it.id != first }, { it.area.x }))
+
     /** Every app the user gave a place: the dock first, then the home pages from top to bottom. */
     val placedApps: List<String>
         get() = items.filter { it.page != DRAWER }
@@ -71,13 +78,6 @@ data class HomeLayout(
                 }
             }
             .distinct()
-
-    /** The widgets in the feed, from top to bottom. */
-    val feed: List<PlacedItem> get() = feedFrom(first = null)
-
-    /** Of widgets that start on the same row, [first] comes first. */
-    private fun feedFrom(first: Long?) = items.filter { it.page == FEED }
-        .sortedWith(compareBy({ it.area.y }, { it.id != first }, { it.area.x }))
 
     operator fun get(id: Long): PlacedItem? = items.find { it.id == id }
 
