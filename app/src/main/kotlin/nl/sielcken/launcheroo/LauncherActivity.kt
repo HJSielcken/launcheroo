@@ -385,7 +385,12 @@ class LauncherActivity : ComponentActivity() {
         override fun onSwipeEnd(velocityY: Float) =
             if (overview.isOpen) overview.endDrag(velocityY) else drawer.endDrag(velocityY)
 
-        override fun onPinch(inward: Boolean) = if (inward) openOverview() else overview.close()
+        override fun onPinch(scale: Float) {
+            if (!overview.isOpen) overview.bringToFront()
+            overview.pinch(scale)
+        }
+
+        override fun onPinchEnd() = overview.endPinch()
         override fun onOverviewTap() = overview.close()
         override fun onAddPage() = addPage()
     }

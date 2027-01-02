@@ -46,8 +46,9 @@ class HomeView(
         fun onSwipeMove(dy: Float)
         fun onSwipeEnd(velocityY: Float)
 
-        /** Two fingers moved towards each other, or apart. */
-        fun onPinch(inward: Boolean)
+        /** Two fingers move towards each other, below 1, or apart, above 1. */
+        fun onPinch(scale: Float)
+        fun onPinchEnd()
 
         /** A tap on the page in the middle of the overview. */
         fun onOverviewTap()
@@ -230,10 +231,13 @@ class HomeView(
     /** While set, touches move between the pages, and nothing on the pages reacts. */
     var inOverview = false
 
+    /** The size of a page that fits above [bottom], compared to normal. */
+    fun overviewScale(bottom: Float) = min(OVERVIEW_SCALE, (bottom - paddingTop) / pager.height * OVERVIEW_FILL)
+
     /** From 0, the normal home screen, to 1: pages made smaller to fit above [bottom], without the dock. */
     fun setOverview(progress: Float, bottom: Float) {
         val room = bottom - paddingTop
-        val small = min(OVERVIEW_SCALE, room / pager.height * OVERVIEW_FILL)
+        val small = overviewScale(bottom)
         val scale = 1 - (1 - small) * progress
         pager.pivotX = pager.width / 2f
         pager.pivotY = 0f
@@ -272,7 +276,7 @@ class HomeView(
         }
     }
 
-    private val pinch = Pinch(context) { listener.onPinch(it) }
+    private val pinch = Pinch(context, { listener.onPinch(it) }, { listener.onPinchEnd() })
     private var pinching = false
     private var tapping = false
 
