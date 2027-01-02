@@ -205,7 +205,7 @@ class HomeScreenTest {
         val middle = Rect().also { pager.getBoundsOnScreenCompat(it) }
         openHomeMenu(middle)
         device.wait(Until.findObject(By.text("Add page")), 5_000).click()
-        waitUntil("the new page is showing") { pager.childCount == 2 && pager.currentPage == 1 }
+        waitUntil("the new page is showing") { pager.pageCount == 2 && pager.currentPage == 1 }
         device.pressBack()
         waitUntil("page 1 is showing") { pager.currentPage == 0 && pager.scrollX == 0 }
         openHomeMenu(middle)
@@ -221,9 +221,42 @@ class HomeScreenTest {
         longPress(app.visibleBounds)
         device.wait(Until.findObject(By.text("Add to home")), 5_000).click()
         waitUntil("the app is on a new page") {
-            pager.childCount == 3 && pager.currentPage == 2 && (pager.getChildAt(2) as ViewGroup).childCount == 1
+            pager.pageCount == 3 && pager.currentPage == 2 && (pager.pageAt(2) as ViewGroup).childCount == 1
         }
     }
+
+    @Test
+    fun pinchingAPageFilledByAWidgetShowsTheOverview() = withFullPages(pages = 1) {
+        pinch()
+        assertNotNull(device.wait(Until.findObject(By.text("Wallpaper")), 5_000), "The overview did not open")
+        // The plus is right of the last page.
+        device.click(device.displayWidth * 19 / 20, device.displayHeight / 3)
+        waitUntil("the new page is showing") { pager.pageCount == 2 && pager.currentPage == 1 && pager.scrollX == pager.width }
+        device.findObject(By.text("Settings")).click()
+        assertNotNull(device.wait(Until.findObject(By.res("settings_search")), 5_000), "Settings did not open")
+        device.pressBack()
+        waitUntil("home is back to normal") { pager.scaleX == 1f && dock.alpha == 1f }
+    }
+
+    @Test
+    fun theOverviewHasAListOfWidgets() {
+        pinch()
+        device.wait(Until.findObject(By.text("Wallpaper")), 5_000)
+        device.waitForIdle()
+        swipeUp(fromY = device.displayHeight / 2)
+        val app = device.wait(Until.findObject(By.res("widget_list").hasDescendant(By.clickable(true))), 5_000)
+        assertNotNull(app, "There are no widgets")
+        waitUntil("the sheet is up", onMain = false) { app.visibleBounds.top < device.displayHeight / 4 }
+        device.pressBack()
+        waitUntil("the sheet is down", onMain = false) {
+            device.findObject(By.res("widget_search"))?.let { it.visibleBounds.top > device.displayHeight / 2 } == true
+        }
+        device.pressBack()
+        waitUntil("home is back to normal") { pager.scaleX == 1f && dock.alpha == 1f }
+    }
+
+    private fun pinch() =
+        device.findObject(By.res(instrumentation.targetContext.packageName, "home_pager")).pinchClose(0.6f)
 
     private fun openHomeMenu(place: Rect) {
         longPress(place)
@@ -248,14 +281,14 @@ class HomeScreenTest {
         app.updateLayout { full }
         try {
             waitUntil("the widgets fill the pages") {
-                pager.childCount == pages && firstPage.childCount == 1 && firstPage.getChildAt(0).run {
+                pager.pageCount == pages && firstPage.childCount == 1 && firstPage.getChildAt(0).run {
                     this is WidgetView && width == pager.width && height == pager.height
                 }
             }
             test()
         } finally {
             app.updateLayout { before }
-            waitUntil("the old layout is back") { pager.childCount == before.pages }
+            waitUntil("the old layout is back") { pager.pageCount == before.pages }
         }
     }
 
