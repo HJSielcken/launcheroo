@@ -6,8 +6,10 @@ import android.graphics.RectF
 import android.view.HapticFeedbackConstants
 import android.view.View
 import nl.sielcken.launcheroo.home.AppIconView
+import nl.sielcken.launcheroo.home.DOCK
 import nl.sielcken.launcheroo.home.DragSource
 import nl.sielcken.launcheroo.home.DropTarget
+import nl.sielcken.launcheroo.home.FEED
 import nl.sielcken.launcheroo.home.HomeLayout
 import nl.sielcken.launcheroo.home.HomeView
 import nl.sielcken.launcheroo.home.WidgetItem
@@ -136,7 +138,7 @@ class HomeDrag(
         if (place != null && !intoFolder) home.expect(onHome?.id)
         if (place == null || !actions.onDropped(source, place)) {
             home.expectNothing()
-            return originPlace()
+            return originPlace() ?: backToItsPage()
         }
         landsInCell = !intoFolder
         fades = intoFolder // The folder already shows it.
@@ -160,12 +162,28 @@ class HomeDrag(
         return layer.placeOf(view, icon).takeIf { it.centerX() > 0 && it.centerX() < layer.width }
     }
 
+    private var changesPage = false
+
+    /** What does not fit on another page returns to its own, and home goes along to show that. */
+    private fun backToItsPage(): RectF? {
+        val item = (source as? DragSource.OnHome)?.let { actions.layout[it.id] } ?: return null
+        val cell = home.boundsOf(item.page, item.area) ?: return null
+        if (item.page != DOCK) {
+            changesPage = true
+            home.pager.goToPage(if (item.page == FEED) -1 else item.page)
+        }
+        return RectF(if (isWidget) cell else home.iconPlaceIn(cell, item.page))
+    }
+
     /** The image covers the place until home has the item there. */
     override fun onLanded(done: () -> Unit) {
-        if (landsInCell) home.land(done) else {
+        if (landsInCell) return home.land(done)
+        val show = {
             home.unhide()
             done()
         }
+        // The image arrives before the page does.
+        if (changesPage) home.postDelayed(show, PAGE_ARRIVES_MS) else show()
     }
 
     override fun onCancel() {
@@ -186,6 +204,7 @@ class HomeDrag(
         const val SCROLL_STEP_DP = 6f
         const val PAGE_TURN_MS = 600L
         const val NEW_PAGE_MS = 50L
+        const val PAGE_ARRIVES_MS = 300L
         const val NEXT_PAGE_MS = 1200L
     }
 }

@@ -6,6 +6,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 val PanelColor = Color(0xFF121212)
+
+/** For what floats over a panel, such as a folder in the drawer. */
+val RaisedColor = Color(0xFF242424)
 val FieldColor = Color(0xFF2E2E2E)
 val AccentColor = Color(0xFFE2502F)
 

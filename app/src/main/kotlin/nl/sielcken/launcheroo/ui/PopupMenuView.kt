@@ -35,7 +35,7 @@ class PopupMenuView(context: Context) : FrameLayout(context), Panel {
     }
     private val card = ScrollView(context).apply {
         isVerticalScrollBarEnabled = false
-        setBackgroundColor(PanelColor.toArgb())
+        setBackgroundColor(RaisedColor.toArgb())
         clipToOutline = true
         elevation = 8 * density
         outlineProvider = object : ViewOutlineProvider() {

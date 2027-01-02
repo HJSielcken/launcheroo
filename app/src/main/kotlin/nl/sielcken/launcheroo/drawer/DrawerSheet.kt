@@ -142,6 +142,7 @@ class DrawerSheet(
     )
 
     private fun settle(open: Boolean, animate: Boolean = true, velocityY: Float = 0f) {
+        if (!open && visibility != VISIBLE) return // It is closed already.
         animator?.cancel()
         if (open && visibility != VISIBLE) startDrag()
         if (open && !isOpen) performHapticFeedback(HapticFeedbackConstants.GESTURE_END)
