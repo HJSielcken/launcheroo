@@ -9,7 +9,8 @@ It has no ads, no tracking and no internet permission.
 - Home pages and a dock without padding, with folders
 - Widgets that fill their cells
 - App search with the keyboard ready, forgiving typos and learning your picks
-- App drawer with folders
+- App drawer with folders, and apps you can hide
+- Your own name and icon for every app
 - Swipe gestures
 - Icon packs, icon size and grid size, with a live preview
 - Searchable settings

@@ -139,6 +139,26 @@ class HomeScreenTest {
         assertNotNull(device.wait(Until.findObject(By.text("Icon pack")), 5_000), "Back did not clear the search")
     }
 
+    @Test
+    fun anAppCanBeRenamedAndReset() {
+        val original = onMain { firstPage.getChildAt(0).contentDescription.toString() }
+        edit { device.wait(Until.findObject(By.res("edit_name")), 5_000).text = "Renamed" }
+        waitUntil("the new name shows") { names().contains("Renamed") }
+        edit { device.wait(Until.findObject(By.text("Reset")), 5_000).click() }
+        waitUntil("the old name is back") { "Renamed" !in names() && original in names() }
+    }
+
+    private fun names() = (0 until firstPage.childCount).map { firstPage.getChildAt(it).contentDescription?.toString() }
+
+    /** Changes the app that is first, or was renamed. */
+    private fun edit(change: () -> Unit) {
+        val index = onMain { names().indexOf("Renamed").coerceAtLeast(0) }
+        longPress(Rect().also { firstPage.getChildAt(index).getBoundsOnScreenCompat(it) })
+        device.wait(Until.findObject(By.text("Edit")), 5_000).click()
+        change()
+        device.wait(Until.findObject(By.text("Done")), 5_000).click()
+    }
+
     private fun longPress(place: Rect) {
         device.swipe(place.centerX(), place.centerY(), place.centerX(), place.centerY(), 200)
     }
