@@ -56,6 +56,13 @@ class AppIconView(
             return Rect(left, top, left + icon.width, top + icon.height)
         }
 
+    /** Shows only the name, while the icon is still on its way. */
+    var hidesIcon = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     /** With the space above it. */
     val labelHeight get() = labelPaint?.let { labelGap + it.fontMetrics.run { descent - ascent } } ?: 0f
 
@@ -71,10 +78,12 @@ class AppIconView(
 
     override fun onDraw(canvas: Canvas) {
         val bounds = iconBounds
-        canvas.save()
-        canvas.scale(iconScale, iconScale, bounds.exactCenterX(), bounds.exactCenterY())
-        canvas.drawBitmap(icon, bounds.left.toFloat(), bounds.top.toFloat(), iconPaint)
-        canvas.restore()
+        if (!hidesIcon) {
+            canvas.save()
+            canvas.scale(iconScale, iconScale, bounds.exactCenterX(), bounds.exactCenterY())
+            canvas.drawBitmap(icon, bounds.left.toFloat(), bounds.top.toFloat(), iconPaint)
+            canvas.restore()
+        }
         val paint = labelPaint ?: return
         val baseline = bounds.bottom + labelGap - paint.fontMetrics.ascent
         canvas.drawText(shownLabel, 0, shownLabel.length, width / 2f, baseline, paint)

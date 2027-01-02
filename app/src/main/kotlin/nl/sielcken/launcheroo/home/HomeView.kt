@@ -14,6 +14,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import kotlin.math.abs
@@ -163,7 +164,8 @@ class HomeView(
                 wait != null && wait.view == null && if (wait.id == null) current == null else wait.id == look.placed.id && moved -> {
                     wait.view = view
                     view.visibility = VISIBLE
-                    view.alpha = 0f
+                    // The name can be there before the icon arrives.
+                    if (view is AppIconView) view.hidesIcon = true else view.alpha = 0f
                 }
                 moved && from.page == look.placed.page && from.area.width == look.placed.area.width &&
                     from.area.height == look.placed.area.height ->
@@ -218,21 +220,24 @@ class HomeView(
         val view = wait.view ?: wait.id?.let(::viewOf)
         view?.visibility = VISIBLE
         view?.alpha = 1f
-        if (view is AppIconView) hop(view)
+        if (view is AppIconView) {
+            view.hidesIcon = false
+            hop(view)
+        }
         done()
     }
 
     private fun slide(view: View, from: Rect, to: Rect) {
         view.translationX = (from.left - to.left).toFloat()
         view.translationY = (from.top - to.top).toFloat()
-        view.animate().translationX(0f).translationY(0f).setDuration(SLIDE_MS).setInterpolator(DecelerateInterpolator(2f))
+        view.animate().translationX(0f).translationY(0f).setDuration(SLIDE_MS).setInterpolator(SLIDE)
     }
 
     private fun enter(view: View) {
         view.alpha = 0f
         view.scaleX = 0.8f
         view.scaleY = 0.8f
-        view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(SLIDE_MS).setInterpolator(DecelerateInterpolator(2f))
+        view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(ENTER_MS).setInterpolator(DecelerateInterpolator(2f))
     }
 
     private fun leave(view: View) {
@@ -442,7 +447,11 @@ class HomeView(
         /** Swipes that start just above the dock still count as on the dock. */
         const val DOCK_SWIPE_MARGIN_DP = 20f
         const val HOP_MS = 220L
-        const val SLIDE_MS = 220L
+        const val SLIDE_MS = 300L
+        const val ENTER_MS = 220L
+
+        /** Starts slowly enough to see which way an icon goes. */
+        val SLIDE = PathInterpolator(0.3f, 0f, 0.1f, 1f)
         const val LEAVE_MS = 140L
         const val LONGEST_WAIT_MS = 1000L
 
@@ -451,7 +460,8 @@ class HomeView(
 
         /** The part of the height that small pages can take. */
         const val OVERVIEW_FILL = 0.96f
-        const val OVERVIEW_DIM = 110
+        /** As dark as behind search and folders. */
+        const val OVERVIEW_DIM = 77
         const val PINCH_START_MS = 300
     }
 }

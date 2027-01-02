@@ -150,6 +150,7 @@ class SearchOverlay(
         query = ""
         tabs.requestScrollToPage(SearchTab.FREQUENT.ordinal)
         timesOpened++
+        removeCallbacks(dropFocus)
         animate().cancel()
         visibility = VISIBLE
         panelChanged()
@@ -164,19 +165,23 @@ class SearchOverlay(
         isOpen = false
         panelChanged()
         windowInsetsController?.hide(WindowInsets.Type.ime())
-        clearFocus()
         animate().cancel()
         if (animate) {
+            // Without the field, the keyboard would change its look while it slides away.
+            postDelayed(dropFocus, KEYBOARD_MS)
             pivotX = width / 2f
             pivotY = 0f
             // Over the drawer, search fills the screen, and a smaller one would show what is behind its edges.
             val scale = if (covering) 1f else 0.95f
             animate().alpha(0f).scaleX(scale).scaleY(scale).setDuration(CLOSE_MS).withEndAction { visibility = INVISIBLE }
         } else {
+            clearFocus()
             visibility = INVISIBLE
             onDim(0f)
         }
     }
+
+    private val dropFocus = Runnable { clearFocus() }
 
     private fun dim() = onDim(if (covering) 0f else alpha)
 
@@ -408,6 +413,9 @@ class SearchOverlay(
         // Nova waits before the apps come, and closes in one blink.
         const val UNROLL_MS = 200
         const val CLOSE_MS = 120L
+
+        /** At least as long as the keyboard takes to slide away. */
+        const val KEYBOARD_MS = 400L
         const val RESIZE_MS = 150
     }
 }

@@ -26,7 +26,7 @@ class UndoBar(context: Context) : TextView(context) {
         setPadding((28 * density).toInt(), 0, (28 * density).toInt(), 0)
         background = GradientDrawable().apply {
             cornerRadius = 24 * density
-            setColor(PanelColor.toArgb())
+            setColor(FieldColor.toArgb())
         }
         visibility = GONE
     }

@@ -43,6 +43,9 @@ class DragLayer(context: Context) : FrameLayout(context) {
         /** The finger was lifted after moving. Returns where the image goes, or null when it has no place. */
         fun onDrop(x: Float, y: Float): RectF?
 
+        /** After [onDrop]: the image fades on its way, because something else shows it there. */
+        val fades: Boolean get() = false
+
         /** The image arrived. It stays visible until [done] is called. */
         fun onLanded(done: () -> Unit)
         fun onCancel()
@@ -206,6 +209,7 @@ class DragLayer(context: Context) : FrameLayout(context) {
                     centerX = startX + (place.centerX() - startX) * it
                     centerY = startY + (place.centerY() - startY) * it
                     size = startSize + (place.width() / picture.width - startSize) * it
+                    if (from.fades) imagePaint.alpha = (255 * (1 - it)).toInt()
                 }
             }
             now.animator?.doOnEnd { now.arrive() }

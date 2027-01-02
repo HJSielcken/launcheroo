@@ -139,6 +139,7 @@ class HomeDrag(
             return originPlace()
         }
         landsInCell = !intoFolder
+        fades = intoFolder // The folder already shows it.
         if (!landsInCell) home.expectNothing()
         home.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
         val cell = home.boundsOf(place.page, place.area) ?: return null
@@ -149,6 +150,8 @@ class HomeDrag(
     }
 
     private var landsInCell = false
+    override var fades = false
+        private set
 
     /** Back where it came from, if that is on screen. */
     private fun originPlace(): RectF? {

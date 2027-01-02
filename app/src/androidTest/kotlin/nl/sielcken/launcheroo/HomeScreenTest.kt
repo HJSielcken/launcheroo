@@ -10,6 +10,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -41,14 +42,15 @@ class HomeScreenTest {
     private val dock get() = activity.findViewById<ViewGroup>(R.id.dock)
     private val firstPage get() = pager.pageAt(0) as ViewGroup
 
+    private val homeIntent get() = Intent(Intent.ACTION_MAIN)
+        .addCategory(Intent.CATEGORY_HOME)
+        .setClass(instrumentation.targetContext, LauncherActivity::class.java)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
     @Before
     fun openHome() {
         device.wakeUp()
-        val intent = Intent(Intent.ACTION_MAIN)
-            .addCategory(Intent.CATEGORY_HOME)
-            .setClass(instrumentation.targetContext, LauncherActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        activity = instrumentation.startActivitySync(intent) as LauncherActivity
+        activity = instrumentation.startActivitySync(homeIntent) as LauncherActivity
         waitUntil("the dock is filled") { dock.childCount > 0 && dock.getChildAt(0).width > 0 }
     }
 
@@ -82,6 +84,22 @@ class HomeScreenTest {
         val home = activity.findViewById<HomeView>(R.id.home)
         assertEquals(0.5f, onMain { home.pointAt(pager.width / 8f, home.height / 3f) }.x, 0.01f)
         device.pressBack()
+        waitUntil("page 1 is showing") { pager.currentPage == 0 && pager.scrollX == 0 }
+    }
+
+    @Test
+    fun homeKeepsThePageAnAppWasOpenedFrom() {
+        val context = instrumentation.targetContext
+        instrumentation.runOnMainSync { pager.goToPage(1) }
+        waitUntil("page 2 is showing") { pager.scrollX == pager.width }
+        activity.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+        waitUntil("another app is in front", onMain = false) { device.currentPackageName != context.packageName }
+        waitUntil("home is stopped") { !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
+        context.startActivity(homeIntent)
+        waitUntil("home is back") { activity.hasWindowFocus() }
+        device.waitForIdle()
+        assertEquals(1, pager.currentPage)
+        context.startActivity(homeIntent)
         waitUntil("page 1 is showing") { pager.currentPage == 0 && pager.scrollX == 0 }
     }
 

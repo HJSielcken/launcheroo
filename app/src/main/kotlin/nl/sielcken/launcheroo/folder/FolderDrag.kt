@@ -18,6 +18,8 @@ class FolderDrag(
 
     override val from: RectF? get() = outside.from
 
+    override val fades get() = left && outside.fades
+
     override fun onHold() = outside.onHold()
 
     override fun onDragStart() = onMoving()
@@ -36,7 +38,8 @@ class FolderDrag(
     override fun onLanded(done: () -> Unit) {
         if (left) return outside.onLanded(done)
         overlay.endReorder()
-        done()
+        // The folder draws the icon again in the next frame.
+        overlay.postOnAnimation { overlay.postOnAnimation(done) }
     }
 
     override fun onCancel() = if (left) outside.onCancel() else overlay.endReorder()

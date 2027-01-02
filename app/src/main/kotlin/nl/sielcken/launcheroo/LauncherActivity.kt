@@ -34,7 +34,6 @@ import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.graphics.drawable.toDrawable
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -189,7 +188,7 @@ class LauncherActivity : ComponentActivity() {
         window.isNavigationBarContrastEnforced = false
         home = HomeView(this, Settings(), homeListener).apply { id = R.id.home }
         icons = IconStore(applicationContext, IconStyle(home.iconSizePx, pack = null))
-        scrim = Scrim(this)
+        scrim = Scrim(this, blocksTouch = { drawer.isOpen })
         content = DragLayer(this).apply {
             addView(home)
             addView(scrim)
@@ -297,8 +296,16 @@ class LauncherActivity : ComponentActivity() {
             var wasOpen = false
             while (closeOverlays()) wasOpen = true
             // Coming back from an app shows the page it was opened from.
-            if (!wasOpen && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) home.pager.goToPage(0)
+            if (!wasOpen && !comingBack) home.pager.goToPage(0)
         }
+    }
+
+    /** From when another app covers home until home can be used again. */
+    private var comingBack = false
+
+    override fun onResume() {
+        super.onResume()
+        comingBack = false
     }
 
     override fun onStart() {
@@ -318,6 +325,7 @@ class LauncherActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        comingBack = true
         widgets.stop()
         search.close(animate = false)
         folder.close(animate = false)
@@ -955,7 +963,7 @@ class LauncherActivity : ComponentActivity() {
     private fun moveWallpaper(page: Float) {
         val token = home.windowToken ?: return
         WallpaperManager.getInstance(this)
-            .setWallpaperOffsets(token, page.coerceAtLeast(0f) / (home.pager.pageCount - 1).coerceAtLeast(1), 0.5f)
+            .setWallpaperOffsets(token, (page / (home.pager.pageCount - 1).coerceAtLeast(1)).coerceIn(0f, 1f), 0.5f)
     }
 
     private companion object {
