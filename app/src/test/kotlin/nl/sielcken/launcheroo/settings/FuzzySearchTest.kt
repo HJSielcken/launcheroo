@@ -23,6 +23,7 @@ class FuzzySearchTest {
         assertEquals(listOf("Columns"), search("colums"))
         assertEquals(listOf("Columns"), search("clmns"))
         assertEquals(listOf("Swipe down"), search("notificatons"))
+        assertEquals(listOf("Swipe down"), search("swpie"))
     }
 
     @Test

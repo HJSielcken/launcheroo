@@ -88,7 +88,8 @@ class SearchOverlay(
     private val onLaunch: LaunchFromView,
     private val onPick: (query: String, App) -> Unit,
     private val onLongPress: (App) -> Unit,
-    private val onSearchStore: (String) -> Unit,
+    /** Null when there is no app store. */
+    private val onSearchStore: ((String) -> Unit)?,
 ) : FrameLayout(context) {
 
     private var query by mutableStateOf("")
@@ -194,7 +195,7 @@ class SearchOverlay(
                     if (query.isBlank()) Tabs()
                     if (shown.isEmpty() && query.isNotBlank()) {
                         BasicText(
-                            stringResource(R.string.no_results),
+                            stringResource(R.string.nothing_found),
                             style = TextStyle(color = Color.Gray, fontSize = 16.sp),
                             modifier = Modifier.padding(16.dp),
                         )
@@ -247,11 +248,13 @@ class SearchOverlay(
                     .semantics { contentDescription = hint }
                     .testTag("search_field"),
             )
-            Image(
-                painterResource(R.drawable.ic_store),
-                stringResource(R.string.search_play_store),
-                Modifier.clickable { onSearchStore(query) }.padding(12.dp).size(24.dp),
-            )
+            if (onSearchStore != null) {
+                Image(
+                    painterResource(R.drawable.ic_store),
+                    stringResource(R.string.search_play_store),
+                    Modifier.clickable { onSearchStore(query) }.padding(12.dp).size(24.dp),
+                )
+            }
         }
     }
 

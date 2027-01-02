@@ -41,6 +41,15 @@ class AppSearchTest {
     }
 
     @Test
+    fun `typos are forgiven when nothing matches`() {
+        val apps = arrayOf(Item("YouTube"), Item("YT Music"), Item("Clock"), Item("Google Maps"))
+        for (typed in listOf("yotube", "yuotube", "yuotu", "youtbe")) assertEquals(listOf("YouTube"), search(typed, *apps))
+        assertEquals(listOf("Google Maps"), search("mpas", *apps))
+        assertEquals(emptyList(), search("spotify", *apps))
+        assertEquals(emptyList(), search("xyz", *apps))
+    }
+
+    @Test
     fun `an empty query finds nothing`() {
         assertEquals(emptyList(), search("  ", Item("Maps")))
     }

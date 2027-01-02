@@ -1,6 +1,8 @@
 package nl.sielcken.launcheroo.settings
 
+import nl.sielcken.launcheroo.apps.allowedTypos
 import nl.sielcken.launcheroo.apps.normalizeForSearch
+import nl.sielcken.launcheroo.apps.typos
 
 /** Searches names and related words, forgiving typos and missing letters. Best match first. */
 fun <T> fuzzySearch(items: List<T>, query: String, name: (T) -> String, related: (T) -> String): List<T> {
@@ -31,24 +33,8 @@ private fun rank(part: String, word: String): Int? = when {
     else -> null
 }
 
-private fun allowedTypos(part: String) = if (part.length < 4) 0 else if (part.length < 7) 1 else 2
-
 private fun isSubsequence(part: String, word: String): Boolean {
     var found = 0
     for (letter in word) if (found < part.length && part[found] == letter) found++
     return found == part.length
-}
-
-/** Changed, missing or extra letters between [part] and the start of [word] that fits it best. */
-private fun typos(part: String, word: String): Int {
-    var row = IntArray(word.length + 1) { it }
-    for (i in part.indices) {
-        val next = IntArray(word.length + 1)
-        next[0] = i + 1
-        for (j in word.indices) {
-            next[j + 1] = minOf(row[j] + if (part[i] == word[j]) 0 else 1, row[j + 1] + 1, next[j] + 1)
-        }
-        row = next
-    }
-    return row.min()
 }

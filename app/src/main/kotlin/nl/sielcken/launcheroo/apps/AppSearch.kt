@@ -15,7 +15,7 @@ fun normalizeForSearch(text: String): String =
 
 /**
  * Items matching [query], best first: names that start with it, then names with a later word that
- * starts with it, then names that contain it. [weight] breaks ties, highest first. An item that
+ * starts with it, then names that contain it. Typos are forgiven when nothing matches. [weight] breaks ties, highest first. An item that
  * [isPick] accepts goes before all others.
  */
 fun <T : Searchable> searchApps(
@@ -28,9 +28,15 @@ fun <T : Searchable> searchApps(
     if (text.isEmpty()) return emptyList()
     return apps
         .mapNotNull { app -> matchRank(app.searchText, text)?.let { app to it } }
+        .ifEmpty { apps.mapNotNull { app -> typoRank(app.searchText, text)?.let { app to it } } }
         .sortedWith(compareBy<Pair<T, Int>> { !isPick(it.first) }.thenBy { it.second }.thenByDescending { weight(it.first) })
         .map { it.first }
 }
+
+private fun typoRank(name: String, query: String): Int? = name.indices
+    .filter { it == 0 || !name[it - 1].isLetterOrDigit() }
+    .minOfOrNull { typos(query, name.substring(it)) }
+    ?.takeIf { it <= allowedTypos(query) }
 
 private fun matchRank(name: String, query: String): Int? {
     var index = name.indexOf(query)

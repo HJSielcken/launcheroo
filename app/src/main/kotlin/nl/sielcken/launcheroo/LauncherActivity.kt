@@ -121,7 +121,7 @@ class LauncherActivity : ComponentActivity() {
     private val search by lazy {
         SearchOverlay(
             this, launcherApp.apps.apps, launcherApp.history, icons,
-            ::launchApp, launcherApp::recordPick, ::pickUpApp, ::searchStore,
+            ::launchApp, launcherApp::recordPick, ::pickUpApp, if (hasStore()) ::searchStore else null,
         ).also(content::addView)
     }
     private val folder by lazy {
@@ -395,12 +395,27 @@ class LauncherActivity : ComponentActivity() {
     }
 
     private fun showHomeMenu() = showPopup(aroundFinger()) {
+        item(R.string.action_drawer) { drawer.open() }
         item(R.string.widgets) {
             widgetPicker.bringToFront()
             widgetPicker.open()
         }
         item(R.string.settings, ::openSettings)
         item(R.string.wallpaper) { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
+    }
+
+    private fun addToHome(appId: String) {
+        val startPage = home.pager.currentPage
+        val place = launcherApp.layout.value?.firstFree(UNITS_PER_CELL, UNITS_PER_CELL, startPage, home.grids)
+        if (place == null) {
+            Toast.makeText(this, R.string.no_room, Toast.LENGTH_LONG).show()
+            return
+        }
+        folder.close()
+        search.close()
+        drawer.close()
+        home.pager.goToPage(place.first)
+        launcherApp.updateLayout { it.add(AppItem(appId), place.first, place.second) }
     }
 
     private fun addWidget(info: AppWidgetProviderInfo) {
@@ -581,7 +596,10 @@ class LauncherActivity : ComponentActivity() {
                     folder.close()
                     launcherApp.updateLayout { it.removeFromFolder(source.folderId, source.appId) }
                 }
-                is DragSource.NewApp -> drawerFolderMenu(source.appId)
+                is DragSource.NewApp -> {
+                    item(R.string.add_to_home) { addToHome(source.appId) }
+                    drawerFolderMenu(source.appId)
+                }
             }
             if (app != null) {
                 item(R.string.app_info) {
@@ -653,7 +671,7 @@ class LauncherActivity : ComponentActivity() {
         }
     }
 
-    private inner class MenuBuilder(private val menu: Menu) {
+    private inner class MenuBuilder(private val menu: Menu, private val area: Rect) {
         private var group = 0
 
         /** Draws a line before the next item. */
@@ -661,7 +679,8 @@ class LauncherActivity : ComponentActivity() {
             group++
         }
 
-        fun submenu(title: Int, build: MenuBuilder.() -> Unit) = MenuBuilder(menu.addSubMenu(title)).build()
+        /** A menu of its own, because Android gives no way to close its submenus from here. */
+        fun submenu(title: Int, build: MenuBuilder.() -> Unit) = item(title) { showPopup(area, build) }
 
         fun item(title: Int, action: () -> Unit) = item(getString(title), action)
 
@@ -690,8 +709,8 @@ class LauncherActivity : ComponentActivity() {
         val popup = PopupMenu(this, menuAnchor)
         popup.setForceShowIcon(true)
         popup.menu.setGroupDividerEnabled(true)
-        MenuBuilder(popup.menu).build()
-        popup.setOnDismissListener { openMenu = null }
+        MenuBuilder(popup.menu, area).build()
+        popup.setOnDismissListener { if (openMenu === popup) openMenu = null }
         openMenu = popup
         menuAnchor.post { if (openMenu === popup) popup.show() }
     }
@@ -719,10 +738,16 @@ class LauncherActivity : ComponentActivity() {
         }
     }
 
-    private fun searchStore(query: String) {
+    private fun storeIntent(query: String): Intent {
         val uri = Uri.Builder().scheme("market").authority("search").appendQueryParameter("q", query).build()
+        return Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    private fun hasStore() = storeIntent("").resolveActivity(packageManager) != null
+
+    private fun searchStore(query: String) {
         try {
-            startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            startActivity(storeIntent(query))
         } catch (e: ActivityNotFoundException) {
             Log.w(TAG, "No app store is installed", e)
         }
