@@ -12,9 +12,12 @@ import android.widget.OverScroller
 import kotlin.math.abs
 import kotlin.math.pow
 
-/** Full-width pages side by side. The page follows the finger and settles on the nearest one. */
+/**
+ * Full-width pages side by side. The page follows the finger and settles on the nearest one.
+ * [feed] is page -1, left of the first page, so home pages keep their numbers and positions.
+ */
 @SuppressLint("ViewConstructor")
-class HomePager(context: Context, private val onScrolled: (Float) -> Unit) : ViewGroup(context) {
+class HomePager(context: Context, private val feed: View, private val onScrolled: (Float) -> Unit) : ViewGroup(context) {
 
     private val scroller = OverScroller(context, { t -> 1 - (1 - t).pow(5) })
     private val touchSlop = ViewConfiguration.get(context).scaledPagingTouchSlop
@@ -29,10 +32,20 @@ class HomePager(context: Context, private val onScrolled: (Float) -> Unit) : Vie
     var currentPage = 0
         private set
 
-    private val maxScroll get() = (childCount - 1).coerceAtLeast(0) * width
+    /** The number of home pages. The feed does not count. */
+    val pageCount get() = childCount - 1
+    val showsFeed get() = currentPage == FEED_PAGE
+
+    private val maxScroll get() = (pageCount - 1).coerceAtLeast(0) * width
+
+    init {
+        addView(feed)
+    }
+
+    fun pageAt(page: Int): View? = getChildAt(page + 1)
 
     fun goToPage(page: Int, animate: Boolean = true) {
-        currentPage = page.coerceIn(0, (childCount - 1).coerceAtLeast(0))
+        currentPage = page.coerceIn(FEED_PAGE, (pageCount - 1).coerceAtLeast(0))
         updateAccessibility()
         val target = currentPage * width
         scroller.forceFinished(true)
@@ -63,7 +76,7 @@ class HomePager(context: Context, private val onScrolled: (Float) -> Unit) : Vie
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        track(event)
+        if (event.actionMasked != MotionEvent.ACTION_DOWN) track(event) // onInterceptTouchEvent had it already.
         return true
     }
 
@@ -74,9 +87,9 @@ class HomePager(context: Context, private val onScrolled: (Float) -> Unit) : Vie
                 downY = event.y
                 lastX = event.x
                 startPage = currentPage
-                // Touching a page that is still settling catches it.
-                dragging = !scroller.isFinished
-                scroller.forceFinished(true)
+                // Touching a page that is still settling catches it. When it is nearly there, the touch is for the page.
+                dragging = !scroller.isFinished && abs(scroller.finalX - scrollX) > width * NEARLY_SETTLED
+                if (dragging) scroller.forceFinished(true)
                 velocityTracker?.recycle()
                 velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
             }
@@ -86,11 +99,12 @@ class HomePager(context: Context, private val onScrolled: (Float) -> Unit) : Vie
                 val dx = event.x - downX
                 if (!dragging && abs(dx) > touchSlop && abs(dx) > abs(event.y - downY)) {
                     dragging = true
+                    scroller.forceFinished(true)
                     lastX = event.x
                     parent.requestDisallowInterceptTouchEvent(true)
                 }
                 if (dragging) {
-                    scrollTo((scrollX + lastX - event.x).toInt().coerceIn(0, maxScroll), 0)
+                    scrollTo((scrollX + lastX - event.x).toInt().coerceIn(FEED_PAGE * width, maxScroll), 0)
                     lastX = event.x
                 }
             }
@@ -109,7 +123,7 @@ class HomePager(context: Context, private val onScrolled: (Float) -> Unit) : Vie
             computeCurrentVelocity(1000)
             xVelocity
         } ?: 0f
-        goToPage(pageAfterSwipe(scrollX, width, startPage, velocity, flingVelocity, childCount))
+        goToPage(pageAfterSwipe(scrollX, width, startPage, velocity, flingVelocity, pageCount, FEED_PAGE))
     }
 
     override fun onViewAdded(child: View) {
@@ -119,14 +133,14 @@ class HomePager(context: Context, private val onScrolled: (Float) -> Unit) : Vie
 
     override fun onViewRemoved(child: View) {
         super.onViewRemoved(child)
-        if (currentPage >= childCount) goToPage(childCount - 1, animate = false)
+        if (currentPage >= pageCount) goToPage(pageCount - 1, animate = false)
     }
 
     /** Screen readers should only reach the page that is showing. */
     private fun updateAccessibility() {
         for (i in 0 until childCount) {
             getChildAt(i).importantForAccessibility =
-                if (i == currentPage) IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                if (i == currentPage + 1) IMPORTANT_FOR_ACCESSIBILITY_AUTO
                 else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
     }
@@ -142,7 +156,7 @@ class HomePager(context: Context, private val onScrolled: (Float) -> Unit) : Vie
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val width = r - l
-        for (i in 0 until childCount) getChildAt(i).layout(i * width, 0, (i + 1) * width, b - t)
+        for (i in 0 until childCount) getChildAt(i).layout((i - 1) * width, 0, i * width, b - t)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -151,6 +165,8 @@ class HomePager(context: Context, private val onScrolled: (Float) -> Unit) : Vie
     }
 
     private companion object {
+        const val FEED_PAGE = -1
+        const val NEARLY_SETTLED = 0.1f
         const val SETTLE_MS = 560
         const val FLING_DP_PER_SECOND = 550f
     }
