@@ -4,15 +4,15 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,9 +53,13 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +67,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -73,7 +78,6 @@ import nl.sielcken.launcheroo.apps.installedIconPacks
 import nl.sielcken.launcheroo.home.HomeLayout
 import nl.sielcken.launcheroo.ui.AccentColor
 import nl.sielcken.launcheroo.ui.PanelColor
-import kotlin.math.roundToInt
 
 /** Bringing over a Nova Launcher backup. */
 class SettingsImport(val canUndo: Flow<Boolean>, val onImport: () -> Unit, val onUndo: () -> Unit)
@@ -83,6 +87,8 @@ class SettingsPages(val layout: Flow<HomeLayout>, val onAdd: () -> Unit, val onR
 
 /** One row. [related] are words that also find it. */
 private class Setting(val group: Int, val name: Int, val related: Int, val row: @Composable () -> Unit)
+
+private val ValueColor = Color(0xFFB0B0B0)
 
 @Composable
 fun SettingsPanel(
@@ -179,7 +185,7 @@ fun SettingsPanel(
                 key(setting.name) { setting.row() }
             }
             if (found.isEmpty()) {
-                Text(stringResource(R.string.nothing_found), Modifier.padding(24.dp), Color.Gray)
+                Text(stringResource(R.string.nothing_found), Modifier.padding(24.dp).semantics { liveRegion = LiveRegionMode.Polite }, ValueColor)
             }
         }
     }
@@ -219,15 +225,22 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, onSearching: (
                 .semantics { contentDescription = hint }
                 .testTag("settings_search"),
         )
-        if (query.isNotEmpty()) TextButton({ onQuery("") }) { Text(stringResource(R.string.clear)) }
+        if (query.isNotEmpty()) {
+            val clear = stringResource(R.string.clear)
+            Text(
+                "✕",
+                Modifier.clickable { onQuery("") }.padding(12.dp).semantics { contentDescription = clear },
+                Color.White,
+            )
+        }
     }
 }
 
 @Composable
 private fun Header(title: Int) = Text(
     stringResource(title),
-    Modifier.padding(start = 24.dp, top = 20.dp, bottom = 4.dp),
-    Color.Gray,
+    Modifier.padding(start = 24.dp, top = 20.dp, bottom = 4.dp).semantics { heading() },
+    ValueColor,
     fontSize = 14.sp,
     fontWeight = FontWeight.Medium,
 )
@@ -240,7 +253,7 @@ private fun SettingRow(title: String, modifier: Modifier = Modifier, value: Stri
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, color = Color.White)
-            if (value != null) Text(value, color = Color.Gray, fontSize = 13.sp)
+            if (value != null) Text(value, color = ValueColor, fontSize = 13.sp)
         }
         end()
     }
@@ -255,7 +268,7 @@ private fun Stepper(title: Int, value: Int, range: IntRange, onChange: (Int) -> 
         TextButton({ onChange(value - 1) }, Modifier.semantics { contentDescription = fewer }, value > range.first) {
             Text("−", fontSize = 22.sp)
         }
-        Text("$value", Modifier.widthIn(min = 28.dp), Color.White, textAlign = TextAlign.Center)
+        Text("$value", Modifier.widthIn(min = 28.dp).semantics { liveRegion = LiveRegionMode.Polite }, Color.White, textAlign = TextAlign.Center)
         TextButton({ onChange(value + 1) }, Modifier.semantics { contentDescription = more }, value < range.last) {
             Text("+", fontSize = 22.sp)
         }
@@ -265,7 +278,8 @@ private fun Stepper(title: Int, value: Int, range: IntRange, onChange: (Int) -> 
 @Composable
 private fun Toggle(title: Int, checked: Boolean, onChange: (Boolean) -> Unit) = SettingRow(
     stringResource(title),
-    Modifier.toggleable(checked, role = Role.Switch, onValueChange = onChange),
+    Modifier.toggleable(checked, role = Role.Switch, onValueChange = onChange)
+        .semantics { liveRegion = LiveRegionMode.Polite },
 ) { Switch(checked, onCheckedChange = null) }
 
 @Composable
@@ -273,12 +287,16 @@ private fun IconSizeRow(percent: Int, onChange: (Int) -> Unit) {
     // Icons are only drawn again when the finger lets go.
     var dragged by remember(percent) { mutableIntStateOf(percent) }
     SettingRow(stringResource(R.string.icon_size), value = "$dragged%") {
+        val name = stringResource(R.string.icon_size)
         Slider(
             value = dragged.toFloat(),
             onValueChange = { dragged = (it / 5).roundToInt() * 5 },
             onValueChangeFinished = { onChange(dragged) },
             valueRange = Settings.ICON_PERCENT.run { first.toFloat()..last.toFloat() },
-            modifier = Modifier.widthIn(max = 200.dp),
+            modifier = Modifier.widthIn(max = 200.dp).semantics {
+                contentDescription = name
+                stateDescription = "$dragged%"
+            },
         )
     }
 }

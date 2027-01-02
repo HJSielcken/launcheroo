@@ -11,8 +11,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import kotlinx.coroutines.flow.StateFlow
+import nl.sielcken.launcheroo.R
 import nl.sielcken.launcheroo.apps.App
 import nl.sielcken.launcheroo.ui.LauncherooTheme
+import nl.sielcken.launcheroo.ui.Panel
+import nl.sielcken.launcheroo.ui.panelChanged
 
 /** Settings on the lower half of the screen. The real home screen shrinks above it as a live preview. */
 @SuppressLint("ViewConstructor")
@@ -25,9 +28,9 @@ class SettingsOverlay(
     novaImport: SettingsImport,
     onChange: ((Settings) -> Settings) -> Unit,
     private val onClosed: () -> Unit,
-) : FrameLayout(context) {
+) : FrameLayout(context), Panel {
 
-    var isOpen by mutableStateOf(false)
+    override var isOpen by mutableStateOf(false)
         private set
 
     private var query by mutableStateOf("")
@@ -45,6 +48,7 @@ class SettingsOverlay(
 
     init {
         visibility = GONE
+        accessibilityPaneTitle = context.getString(R.string.settings)
         isClickable = true // The preview is only for looking.
         addView(panel, LayoutParams(LayoutParams.MATCH_PARENT, 0, Gravity.BOTTOM))
     }
@@ -54,6 +58,7 @@ class SettingsOverlay(
         isOpen = true
         query = ""
         visibility = VISIBLE
+        panelChanged()
         panel.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, panelHeight, Gravity.BOTTOM)
         panel.translationY = panelHeight.toFloat()
         panel.animate().translationY(0f).setDuration(ANIMATION_MS)
@@ -79,6 +84,7 @@ class SettingsOverlay(
     fun close() {
         if (!isOpen) return
         isOpen = false
+        panelChanged()
         windowInsetsController?.hide(WindowInsets.Type.ime())
         visibility = GONE
         home.animate().scaleX(1f).scaleY(1f).setDuration(ANIMATION_MS)

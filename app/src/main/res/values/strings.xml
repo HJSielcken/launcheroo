@@ -73,6 +73,12 @@
     <string name="nothing_found">Nothing found</string>
     <string name="clear">Clear</string>
 
+    <!-- Only spoken. -->
+    <string name="page_of">Page %1$d of %2$d</string>
+    <string name="spoken_folder">%1$s, folder</string>
+    <string name="spoken_removed">%1$s removed, undo</string>
+    <string name="spoken_hidden">%1$s hidden, undo</string>
+
     <!-- Never shown. Words that also find a setting. -->
     <string name="find_columns">grid size layout width across home desktop</string>
     <string name="find_rows">grid size layout height down home desktop</string>

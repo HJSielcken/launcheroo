@@ -45,7 +45,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import nl.sielcken.launcheroo.R
 import nl.sielcken.launcheroo.ui.LauncherooTheme
+import nl.sielcken.launcheroo.ui.Panel
 import nl.sielcken.launcheroo.ui.PanelColor
+import nl.sielcken.launcheroo.ui.panelChanged
 
 private class WidgetChoice(
     val info: AppWidgetProviderInfo,
@@ -62,24 +64,27 @@ class WidgetPicker(
     /** Columns and rows a widget will take. */
     private val cellsOf: (AppWidgetProviderInfo) -> Pair<Int, Int>,
     private val onPick: (AppWidgetProviderInfo) -> Unit,
-) : FrameLayout(context) {
+) : FrameLayout(context), Panel {
 
-    var isOpen by mutableStateOf(false)
+    override var isOpen by mutableStateOf(false)
         private set
 
     init {
         visibility = GONE
         isClickable = true
+        accessibilityPaneTitle = context.getString(R.string.widgets)
         addView(ComposeView(context).apply { setContent { if (isOpen) LauncherooTheme { this@WidgetPicker.Content() } } })
     }
 
     fun open() {
         isOpen = true
         visibility = VISIBLE
+        panelChanged()
     }
 
     fun close() {
         isOpen = false
+        panelChanged()
         visibility = GONE
     }
 

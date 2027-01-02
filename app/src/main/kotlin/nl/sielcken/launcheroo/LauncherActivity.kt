@@ -608,6 +608,12 @@ class LauncherActivity : ComponentActivity() {
                     folder.edit()
                 }
             }
+            if (app != null) {
+                item(R.string.edit_folder) {
+                    folder.close()
+                    editor.open(app)
+                }
+            }
             when (source) {
                 is DragSource.OnHome -> item(R.string.remove) { placed?.let(::removeWithUndo) }
                 is DragSource.InFolder -> item(R.string.remove) {
@@ -625,10 +631,6 @@ class LauncherActivity : ComponentActivity() {
                 }
             }
             if (app != null) {
-                item(R.string.edit_folder) {
-                    folder.close()
-                    editor.open(app)
-                }
                 item(R.string.app_info) {
                     getSystemService(LauncherApps::class.java)
                         .startAppDetailsActivity(app.info.componentName, app.info.user, null, null)
@@ -653,6 +655,7 @@ class LauncherActivity : ComponentActivity() {
         val inFolder = launcherApp.layout.value?.drawerFolders?.find { appId in (it.item as FolderItem).appIds }
         folder.close()
         undoBar.show(
+            getString(R.string.spoken_hidden, apps[appId]?.label.orEmpty()),
             onUndo = {
                 setHidden(appId, false)
                 if (inFolder != null) launcherApp.updateLayout { now ->
@@ -666,7 +669,13 @@ class LauncherActivity : ComponentActivity() {
     }
 
     private fun removeWithUndo(item: PlacedItem) {
+        val name = when (val content = item.item) {
+            is AppItem -> apps[content.appId]?.label
+            is FolderItem -> content.name
+            is WidgetItem -> widgets.find(content.provider)?.loadLabel(packageManager)
+        }
         undoBar.show(
+            getString(R.string.spoken_removed, name.orEmpty()),
             onUndo = { launcherApp.updateLayout { it.restore(item, home.grids) } },
             onExpired = { removed = null },
         )

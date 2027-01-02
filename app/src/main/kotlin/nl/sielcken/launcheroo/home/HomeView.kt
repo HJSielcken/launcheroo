@@ -12,11 +12,11 @@ import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import nl.sielcken.launcheroo.R
 import nl.sielcken.launcheroo.settings.Settings
 import nl.sielcken.launcheroo.widget.WidgetView
-import kotlin.math.hypot
-import kotlin.math.roundToInt
 
 /** How an item looks right now. Items that compare equal keep their view. */
 data class ItemLook(val placed: PlacedItem, val icon: Bitmap?, val label: String)
@@ -176,6 +176,7 @@ class HomeView(
         }
         val labelSize = LABEL_SP.takeIf { settings.homeLabels && look.placed.page != DOCK }
         return AppIconView(context, look.icon, look.label, labelSize).apply {
+            if (item is FolderItem) contentDescription = resources.getString(R.string.spoken_folder, look.label)
             setOnClickListener { shown[id]?.let { listener.onItemClick(it.look.placed, this) } }
             setOnLongClickListener {
                 shown[id]?.let { listener.onItemLongClick(it.look.placed, this) }

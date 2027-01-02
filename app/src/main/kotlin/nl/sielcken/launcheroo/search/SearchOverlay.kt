@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -53,8 +54,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.TextStyle
@@ -62,6 +65,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.StateFlow
 import nl.sielcken.launcheroo.R
 import nl.sielcken.launcheroo.apps.App
@@ -72,8 +76,9 @@ import nl.sielcken.launcheroo.data.LaunchHistory
 import nl.sielcken.launcheroo.ui.AccentColor
 import nl.sielcken.launcheroo.ui.AppCell
 import nl.sielcken.launcheroo.ui.LaunchFromView
+import nl.sielcken.launcheroo.ui.Panel
 import nl.sielcken.launcheroo.ui.PanelColor
-import kotlin.math.roundToInt
+import nl.sielcken.launcheroo.ui.panelChanged
 
 private const val COLUMNS = 5
 private const val TAB_APPS = 10
@@ -90,18 +95,19 @@ class SearchOverlay(
     private val onLongPress: (App) -> Unit,
     /** Null when there is no app store. */
     private val onSearchStore: ((String) -> Unit)?,
-) : FrameLayout(context) {
+) : FrameLayout(context), Panel {
 
     private var query by mutableStateOf("")
     private var tab by mutableStateOf(SearchTab.FREQUENT)
     private var covering by mutableStateOf(false)
     private var timesOpened by mutableIntStateOf(0)
 
-    var isOpen = false
+    override var isOpen = false
         private set
 
     init {
         visibility = INVISIBLE
+        accessibilityPaneTitle = context.getString(R.string.search_apps)
         addView(ComposeView(context).apply { setContent { this@SearchOverlay.Content() } })
     }
 
@@ -115,6 +121,7 @@ class SearchOverlay(
         timesOpened++
         animate().cancel()
         visibility = VISIBLE
+        panelChanged()
         alpha = 0f
         scaleX = 1f
         scaleY = 1f
@@ -124,6 +131,7 @@ class SearchOverlay(
     fun close(animate: Boolean = true) {
         if (!isOpen) return
         isOpen = false
+        panelChanged()
         windowInsetsController?.hide(WindowInsets.Type.ime())
         clearFocus()
         animate().cancel()
@@ -197,7 +205,7 @@ class SearchOverlay(
                         BasicText(
                             stringResource(R.string.nothing_found),
                             style = TextStyle(color = Color.Gray, fontSize = 16.sp),
-                            modifier = Modifier.padding(16.dp),
+                            modifier = Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
                         )
                     }
                     LazyVerticalGrid(
@@ -276,6 +284,8 @@ class SearchOverlay(
                         BasicText(
                             stringResource(name).uppercase(),
                             style = TextStyle(color = if (selected) Color.White else Color.Gray, fontSize = 13.sp),
+                            maxLines = 1,
+                            autoSize = TextAutoSize.StepBased(6.sp, 13.sp),
                         )
                     }
                     Box(

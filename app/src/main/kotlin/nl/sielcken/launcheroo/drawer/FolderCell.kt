@@ -22,10 +22,14 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import nl.sielcken.launcheroo.R
 import nl.sielcken.launcheroo.apps.App
 import nl.sielcken.launcheroo.apps.IconStore
 import nl.sielcken.launcheroo.apps.renderFolderIcon
@@ -42,6 +46,7 @@ fun FolderCell(name: String, apps: List<App>, icons: IconStore, onOpen: (android
         }
     }
     var bounds by remember { mutableStateOf(Rect.Zero) }
+    val spoken = stringResource(R.string.spoken_folder, name)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier.clickable {
@@ -61,7 +66,7 @@ fun FolderCell(name: String, apps: List<App>, icons: IconStore, onOpen: (android
             style = LabelStyle,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(2.dp),
+            modifier = Modifier.padding(2.dp).semantics { contentDescription = spoken },
         )
     }
 }

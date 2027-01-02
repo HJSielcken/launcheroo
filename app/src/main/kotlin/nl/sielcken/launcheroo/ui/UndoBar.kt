@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS
 import android.widget.TextView
 import androidx.compose.ui.graphics.toArgb
 import nl.sielcken.launcheroo.R
@@ -27,9 +29,11 @@ class UndoBar(context: Context) : TextView(context) {
             setColor(PanelColor.toArgb())
         }
         visibility = GONE
+        accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
     }
 
-    fun show(onUndo: () -> Unit, onExpired: () -> Unit) {
+    /** [message] is only spoken. */
+    fun show(message: String, onUndo: () -> Unit, onExpired: () -> Unit) {
         hide()
         this.onExpired = onExpired
         setOnClickListener {
@@ -37,18 +41,23 @@ class UndoBar(context: Context) : TextView(context) {
             hide()
         }
         visibility = VISIBLE
+        contentDescription = message
         bringToFront()
-        postDelayed(expire, SHOW_MS)
+        val accessibility = context.getSystemService(AccessibilityManager::class.java)
+        val time = if (accessibility.isTouchExplorationEnabled) SPOKEN_MS else SHOW_MS
+        postDelayed(expire, accessibility.getRecommendedTimeoutMillis(time, FLAG_CONTENT_CONTROLS).toLong())
     }
 
     private fun hide() {
         if (visibility == GONE) return
         removeCallbacks(expire)
         visibility = GONE
+        contentDescription = null
         onExpired()
     }
 
     private companion object {
-        const val SHOW_MS = 8000L
+        const val SHOW_MS = 8000
+        const val SPOKEN_MS = 30_000
     }
 }

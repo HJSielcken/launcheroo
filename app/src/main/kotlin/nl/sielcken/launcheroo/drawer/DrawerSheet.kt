@@ -10,21 +10,24 @@ import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.Velocity
+import kotlin.math.abs
+import kotlin.math.pow
 import kotlinx.coroutines.flow.StateFlow
+import nl.sielcken.launcheroo.R
 import nl.sielcken.launcheroo.apps.App
 import nl.sielcken.launcheroo.apps.IconStore
 import nl.sielcken.launcheroo.data.LaunchHistory
 import nl.sielcken.launcheroo.home.HomeLayout
 import nl.sielcken.launcheroo.settings.Settings
 import nl.sielcken.launcheroo.ui.LaunchFromView
+import nl.sielcken.launcheroo.ui.Panel
 import nl.sielcken.launcheroo.ui.PanelColor
-import kotlin.math.abs
-import kotlin.math.pow
+import nl.sielcken.launcheroo.ui.panelChanged
 
 /** The app drawer: a full-screen sheet that follows the finger while it opens and closes. */
 @SuppressLint("ViewConstructor")
@@ -42,18 +45,19 @@ class DrawerSheet(
     onOpenFolder: (Long, Rect) -> Unit,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
-) : FrameLayout(context) {
+) : FrameLayout(context), Panel {
 
     private val flingVelocity = FLING_DP_PER_SECOND * resources.displayMetrics.density
     private val openVelocity = OPEN_DP_PER_SECOND * resources.displayMetrics.density
     private val content = ComposeView(context)
     private var animator: ValueAnimator? = null
 
-    var isOpen = false
+    override var isOpen = false
         private set
 
     init {
         visibility = INVISIBLE
+        accessibilityPaneTitle = context.getString(R.string.action_drawer)
         isClickable = true // Touches never reach the home screen behind it.
         setBackgroundColor(PanelColor.toArgb())
         addView(
@@ -112,6 +116,7 @@ class DrawerSheet(
         if (open && visibility != VISIBLE) startDrag()
         if (open && !isOpen) performHapticFeedback(HapticFeedbackConstants.GESTURE_END)
         isOpen = open
+        panelChanged()
         val target = if (open) 0f else height.toFloat()
         if (!animate || !ValueAnimator.areAnimatorsEnabled()) {
             finish(target)

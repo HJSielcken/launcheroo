@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,15 +46,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.pow
+import kotlin.math.roundToInt
 import nl.sielcken.launcheroo.R
 import nl.sielcken.launcheroo.apps.App
 import nl.sielcken.launcheroo.apps.IconStore
 import nl.sielcken.launcheroo.home.FolderItem
 import nl.sielcken.launcheroo.ui.AppCell
 import nl.sielcken.launcheroo.ui.LaunchFromView
+import nl.sielcken.launcheroo.ui.Panel
 import nl.sielcken.launcheroo.ui.PanelColor
-import kotlin.math.pow
-import kotlin.math.roundToInt
+import nl.sielcken.launcheroo.ui.panelChanged
 
 /** An open folder: a small window that grows out of its icon. */
 @SuppressLint("ViewConstructor")
@@ -63,7 +66,7 @@ class FolderOverlay(
     private val onLaunch: LaunchFromView,
     private val onLongPress: (folderId: Long, App) -> Unit,
     private val onEdited: (folderId: Long, FolderItem) -> Unit,
-) : FrameLayout(context) {
+) : FrameLayout(context), Panel {
 
     private var folder by mutableStateOf<FolderItem?>(null)
     private var window by mutableStateOf<FolderWindow?>(null)
@@ -75,7 +78,7 @@ class FolderOverlay(
         private set
     var folderId = 0L
         private set
-    var isOpen = false
+    override var isOpen = false
         private set
 
     private val compose = ComposeView(context).apply { setContent { this@FolderOverlay.Content() } }
@@ -109,7 +112,9 @@ class FolderOverlay(
         compose.scaleX = 0.3f
         compose.scaleY = 0.3f
         compose.alpha = 0f
+        accessibilityPaneTitle = item.name
         visibility = VISIBLE
+        panelChanged()
         compose.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(OPEN_MS)
             .setInterpolator(GROW).withEndAction(null)
     }
@@ -117,6 +122,7 @@ class FolderOverlay(
     fun close(animate: Boolean = true) {
         if (!isOpen) return
         isOpen = false
+        panelChanged()
         editing = false
         compose.animate().cancel()
         if (animate) {
@@ -188,6 +194,7 @@ class FolderOverlay(
                         folder.name,
                         style = TextStyle(color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium),
                         maxLines = 1,
+                        autoSize = TextAutoSize.StepBased(8.sp, 15.sp),
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.clickable { editing = true }.padding(horizontal = 40.dp, vertical = 8.dp),
                     )
