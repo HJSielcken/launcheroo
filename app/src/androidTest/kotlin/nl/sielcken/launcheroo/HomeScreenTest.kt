@@ -71,6 +71,8 @@ class HomeScreenTest {
         val y = device.displayHeight / 3
         device.swipe(device.displayWidth * 4 / 5, y, device.displayWidth / 5, y, 10)
         waitUntil("page 2 is showing") { pager.currentPage == 1 && pager.scrollX == pager.width }
+        val home = activity.findViewById<HomeView>(R.id.home)
+        assertEquals(0.5f, onMain { home.pointAt(pager.width / 8f, home.height / 3f) }.x, 0.01f)
         device.pressBack()
         waitUntil("page 1 is showing") { pager.currentPage == 0 && pager.scrollX == 0 }
     }

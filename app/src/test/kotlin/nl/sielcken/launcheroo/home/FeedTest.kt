@@ -36,6 +36,14 @@ class FeedTest {
     }
 
     @Test
+    fun `undo also puts back a neighbour that moved up past the removed widget`() {
+        val before = HomeLayout().widget("left", 4, 2).widget("right", 4, 4).widget("wide", 8, 4).widget("below", 4, 4)
+        val removed = before.remove(3)
+        assertEquals(2, removed[4]!!.area.y)
+        assertEquals(before.feed, removed.restore(before[3]!!, grids, before.feed).feed)
+    }
+
+    @Test
     fun `dragging changes the order`() {
         assertEquals(listOf("b", "a", "c"), layout.drag(1, FEED, 2f, 4f).order())
         assertEquals(listOf("c", "a", "b"), layout.drag(3, FEED, 2f, 0.5f).order())

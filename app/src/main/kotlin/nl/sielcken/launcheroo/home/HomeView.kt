@@ -173,7 +173,10 @@ class HomeView(
     }
 
     /** Bounds of a descendant, relative to this view. */
-    fun boundsOf(view: View) = Rect(0, 0, view.width, view.height).also { offsetDescendantRectToMyCoords(view, it) }
+    fun boundsOf(view: View) = Rect(0, 0, view.width, view.height).also {
+        it.offset(view.scrollX, view.scrollY) // Android counts from the view's content, which can be scrolled.
+        offsetDescendantRectToMyCoords(view, it)
+    }
 
     /** The cell position under a point in this view. */
     fun pointAt(x: Float, y: Float): DragPoint {

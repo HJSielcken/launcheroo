@@ -715,9 +715,10 @@ class LauncherActivity : ComponentActivity() {
             is FolderItem -> content.name
             is WidgetItem -> widgets.find(content.provider)?.loadLabel(packageManager)
         }
+        val feed = launcherApp.layout.value?.feed.orEmpty()
         undoBar.show(
             getString(R.string.spoken_removed, name.orEmpty()),
-            onUndo = { launcherApp.updateLayout { it.restore(item, home.grids) } },
+            onUndo = { launcherApp.updateLayout { it.restore(item, home.grids, if (item.page == FEED) feed else emptyList()) } },
             onExpired = { removed = null },
         )
         removed = item

@@ -48,8 +48,10 @@ class WidgetView(context: Context) : AppWidgetHostView(context) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
                 downY = event.y
-                // In the feed, a list first scrolls itself and then the feed.
-                listAt(this, downX.toInt(), downY.toInt())?.isNestedScrollingEnabled = true
+                // In the feed, a list first scrolls itself and then the feed. A short list leaves it all to the feed.
+                listAt(this, downX.toInt(), downY.toInt())?.let {
+                    it.isNestedScrollingEnabled = it.canScrollVertically(1) || it.canScrollVertically(-1)
+                }
                 postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
             }
             MotionEvent.ACTION_MOVE ->

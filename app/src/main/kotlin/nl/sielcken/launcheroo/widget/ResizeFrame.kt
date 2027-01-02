@@ -33,6 +33,7 @@ class ResizeFrame(
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFFFFFFF.toInt()
         strokeWidth = 2 * density
+        setShadowLayer(3 * density, 0f, 0f, 0xFF000000.toInt())
     }
     private var area = start
     private var asked = start

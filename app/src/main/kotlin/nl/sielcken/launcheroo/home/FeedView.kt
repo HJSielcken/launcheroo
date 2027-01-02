@@ -43,6 +43,7 @@ class FeedView(context: Context, grid: GridSize, onAdd: () -> Unit) : ScrollView
             textSize = 32f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
+            setShadowLayer(4 * resources.displayMetrics.density, 0f, 0f, Color.BLACK)
             contentDescription = context.getString(R.string.add_widget)
             setOnClickListener { onAdd() }
         }

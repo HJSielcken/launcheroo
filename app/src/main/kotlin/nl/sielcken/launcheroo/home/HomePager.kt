@@ -76,7 +76,7 @@ class HomePager(context: Context, private val feed: View, private val onScrolled
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        track(event)
+        if (event.actionMasked != MotionEvent.ACTION_DOWN) track(event) // onInterceptTouchEvent had it already.
         return true
     }
 
@@ -87,9 +87,9 @@ class HomePager(context: Context, private val feed: View, private val onScrolled
                 downY = event.y
                 lastX = event.x
                 startPage = currentPage
-                // Touching a page that is still settling catches it.
-                dragging = !scroller.isFinished
-                scroller.forceFinished(true)
+                // Touching a page that is still settling catches it. When it is nearly there, the touch is for the page.
+                dragging = !scroller.isFinished && abs(scroller.finalX - scrollX) > width * NEARLY_SETTLED
+                if (dragging) scroller.forceFinished(true)
                 velocityTracker?.recycle()
                 velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
             }
@@ -99,6 +99,7 @@ class HomePager(context: Context, private val feed: View, private val onScrolled
                 val dx = event.x - downX
                 if (!dragging && abs(dx) > touchSlop && abs(dx) > abs(event.y - downY)) {
                     dragging = true
+                    scroller.forceFinished(true)
                     lastX = event.x
                     parent.requestDisallowInterceptTouchEvent(true)
                 }
@@ -165,6 +166,7 @@ class HomePager(context: Context, private val feed: View, private val onScrolled
 
     private companion object {
         const val FEED_PAGE = -1
+        const val NEARLY_SETTLED = 0.1f
         const val SETTLE_MS = 560
         const val FLING_DP_PER_SECOND = 550f
     }

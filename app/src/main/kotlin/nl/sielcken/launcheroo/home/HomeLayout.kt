@@ -174,9 +174,16 @@ data class HomeLayout(
         return copy(items = items.map { if (it.page > empty) it.copy(page = it.page - 1) else it }, pages = pages - 1)
     }
 
-    /** Puts a removed item back, in its old place if that is still free. */
-    fun restore(item: PlacedItem, grids: HomeGrids) =
-        if (get(item.id) != null) this else copy(items = items + item).fit(grids, firstInFeed = item.id)
+    /** Puts a removed item back, in its old place if that is still free. [feedBefore] is where the feed's widgets were. */
+    fun restore(item: PlacedItem, grids: HomeGrids, feedBefore: List<PlacedItem> = emptyList()): HomeLayout {
+        if (get(item.id) != null) return this
+        val before = feedBefore.associate { it.id to it.area }
+        val back = items.map { placed ->
+            val area = before[placed.id]?.takeIf { placed.page == FEED } ?: return@map placed
+            placed.copy(area = placed.area.copy(x = area.x, y = area.y))
+        }
+        return copy(items = back + item).fit(grids, firstInFeed = item.id)
+    }
 
     /** Two items of the same size trade places. */
     fun swap(first: Long, second: Long): HomeLayout {
