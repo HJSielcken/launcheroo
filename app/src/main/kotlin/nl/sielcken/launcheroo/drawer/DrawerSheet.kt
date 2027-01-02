@@ -3,18 +3,26 @@ package nl.sielcken.launcheroo.drawer
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Outline
 import android.graphics.Rect
 import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewOutlineProvider
 import android.view.animation.Interpolator
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import androidx.compose.runtime.collectAsState
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.unit.Velocity
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +33,7 @@ import nl.sielcken.launcheroo.data.LaunchHistory
 import nl.sielcken.launcheroo.home.HomeLayout
 import nl.sielcken.launcheroo.settings.Settings
 import nl.sielcken.launcheroo.ui.LaunchFromView
+import nl.sielcken.launcheroo.ui.LauncherooTheme
 import nl.sielcken.launcheroo.ui.Panel
 import nl.sielcken.launcheroo.ui.PanelColor
 import nl.sielcken.launcheroo.ui.panelChanged
@@ -41,7 +50,7 @@ class DrawerSheet(
     /** How far the drawer is open, from 0 to 1. */
     private val onProgress: (Float) -> Unit,
     onLaunch: LaunchFromView,
-    onLongPress: (App) -> Unit,
+    onLongPress: LaunchFromView,
     onOpenFolder: (Long, Rect) -> Unit,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
@@ -60,14 +69,24 @@ class DrawerSheet(
         accessibilityPaneTitle = context.getString(R.string.action_drawer)
         isClickable = true // Touches never reach the home screen behind it.
         setBackgroundColor(PanelColor.toArgb())
+        clipToOutline = true
+        outlineProvider = object : ViewOutlineProvider() {
+            /** Only the top corners are round. */
+            override fun getOutline(view: View, outline: Outline) =
+                outline.setRoundRect(0, 0, view.width, view.height + corner.toInt(), corner)
+        }
         addView(
             content.apply {
                 setContent {
                     val columns = settings.collectAsState().value.drawerColumns
-                    DrawerContent(
-                        apps, history, layout, icons, columns, onLaunch, onLongPress, onOpenFolder, onSearch, onSettings,
-                        pullToClose,
-                    )
+                    // Suggestions use one moment in time, so icons do not move while an app starts.
+                    val shownHistory = remember(timesOpened) { history.value }
+                    LauncherooTheme {
+                        DrawerContent(
+                            apps, shownHistory, layout, icons, columns, grid, { appsAlpha }, onLaunch, onLongPress,
+                            onOpenFolder, onSearch, onSettings,
+                        )
+                    }
                 }
             },
         )
@@ -81,6 +100,7 @@ class DrawerSheet(
     fun startDrag() {
         animator?.cancel()
         if (visibility != VISIBLE) {
+            timesOpened++
             moveTo(height.toFloat())
             visibility = VISIBLE
         }
@@ -91,12 +111,22 @@ class DrawerSheet(
         moveTo((translationY + dy).coerceIn(0f, height.toFloat()))
     }
 
-    /** The background fades in while it starts to come up; the apps follow from about halfway. */
+    private val grid = LazyGridState()
+    private var timesOpened by mutableIntStateOf(0)
+    private var appsAlpha by mutableFloatStateOf(0f)
+    private var corner = 0f
+
+    /** The sheet has round corners until it is at the top. The apps fade in while it comes up. */
     private fun moveTo(y: Float) {
         translationY = y
         val progress = if (height > 0) 1 - y / height else 0f
-        alpha = (progress * 2.5f).coerceAtMost(1f)
-        content.alpha = ((progress - 0.35f) * 3).coerceIn(0f, 1f)
+        alpha = (progress * 8).coerceAtMost(1f)
+        appsAlpha = ((progress - 0.1f) / 0.35f).coerceIn(0f, 1f)
+        val round = CORNER_DP * resources.displayMetrics.density * ((1 - progress) * 10).coerceIn(0f, 1f)
+        if (round != corner) {
+            corner = round
+            invalidateOutline()
+        }
         onProgress(progress)
     }
 
@@ -112,6 +142,7 @@ class DrawerSheet(
     )
 
     private fun settle(open: Boolean, animate: Boolean = true, velocityY: Float = 0f) {
+        if (!open && visibility != VISIBLE) return // It is closed already.
         animator?.cancel()
         if (open && visibility != VISIBLE) startDrag()
         if (open && !isOpen) performHapticFeedback(HapticFeedbackConstants.GESTURE_END)
@@ -143,32 +174,85 @@ class DrawerSheet(
 
     private fun finish(target: Float) {
         moveTo(target)
-        if (!isOpen) visibility = INVISIBLE
+        if (isOpen) return
+        visibility = INVISIBLE
+        grid.requestScrollToItem(0)
     }
 
-    /** Pulling down at the top of the list drags the whole drawer down. */
-    private val pullToClose = object : NestedScrollConnection {
-        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-            if (source != NestedScrollSource.UserInput || translationY <= 0f || available.y >= 0f) return Offset.Zero
-            val before = translationY
-            dragBy(available.y)
-            return Offset(0f, translationY - before)
-        }
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private var velocityTracker: VelocityTracker? = null
+    private var downX = 0f
+    private var downY = 0f
+    private var lastY = 0f
+    private var mayPull = false
+    private var pulling = false
 
-        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-            if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
-            dragBy(available.y)
-            return Offset(0f, available.y)
-        }
+    /**
+     * Pulling down moves the whole drawer, when the list was at its top as the finger landed. Touching a drawer that
+     * is still moving catches it. This uses places on the screen, because the drawer moves below the finger.
+     */
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.rawX
+                downY = event.rawY
+                lastY = event.rawY
+                pulling = animator?.isRunning == true
+                if (pulling) animator?.cancel()
+                val onScroller = event.x > width - SCROLLER_DP * resources.displayMetrics.density
+                mayPull = !grid.canScrollBackward && !onScroller
+                velocityTracker?.recycle()
+                velocityTracker = VelocityTracker.obtain()
+            }
 
-        override suspend fun onPreFling(available: Velocity): Velocity {
-            if (translationY <= 0f) return Velocity.Zero
-            endDrag(available.y)
-            return available
+            MotionEvent.ACTION_MOVE -> detectPull(event)
         }
+        trackVelocity(event)
+        return pulling
+    }
+
+    private fun detectPull(event: MotionEvent) {
+        val dy = event.rawY - downY
+        if (pulling || !mayPull || dy < touchSlop || dy < abs(event.rawX - downX)) return
+        pulling = true
+        lastY = event.rawY
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) return true // onInterceptTouchEvent had it already.
+        trackVelocity(event)
+        // Also pulls from a spot where nothing else wants the touch.
+        if (event.actionMasked == MotionEvent.ACTION_MOVE) detectPull(event)
+        if (!pulling) return true
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                dragBy(event.rawY - lastY)
+                lastY = event.rawY
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                velocityTracker?.computeCurrentVelocity(1000)
+                endDrag(velocityTracker?.yVelocity ?: 0f)
+                pulling = false
+            }
+        }
+        return true
+    }
+
+    private fun trackVelocity(event: MotionEvent) {
+        val onScreen = MotionEvent.obtain(event)
+        onScreen.offsetLocation(event.rawX - event.x, event.rawY - event.y)
+        velocityTracker?.addMovement(onScreen)
+        onScreen.recycle()
     }
 
     private companion object {
+        const val CORNER_DP = 28f
+
+        /** The bar at the right edge that jumps through the alphabet. */
+        const val SCROLLER_DP = 24f
+
         // Measured in Nova Launcher.
         const val FLING_DP_PER_SECOND = 1150f
 

@@ -16,7 +16,6 @@ import android.graphics.Bitmap
 import android.graphics.Picture
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Process
@@ -24,12 +23,10 @@ import android.os.UserManager
 import android.provider.MediaStore
 import android.util.Log
 import android.view.Gravity
-import android.view.Menu
 import android.view.View
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsetsController
 import android.widget.FrameLayout
-import android.widget.PopupMenu
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
@@ -39,6 +36,7 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -79,6 +77,7 @@ import nl.sielcken.launcheroo.home.starterLayout
 import nl.sielcken.launcheroo.nova.NovaImport
 import nl.sielcken.launcheroo.nova.importNova
 import nl.sielcken.launcheroo.nova.readNovaBackup
+import nl.sielcken.launcheroo.overview.Overview
 import nl.sielcken.launcheroo.search.SearchOverlay
 import nl.sielcken.launcheroo.settings.Settings
 import nl.sielcken.launcheroo.settings.SettingsImport
@@ -86,10 +85,12 @@ import nl.sielcken.launcheroo.settings.SettingsOverlay
 import nl.sielcken.launcheroo.settings.SettingsPages
 import nl.sielcken.launcheroo.settings.Swipe
 import nl.sielcken.launcheroo.settings.SwipeAction
+import nl.sielcken.launcheroo.ui.MenuItem
+import nl.sielcken.launcheroo.ui.PopupMenuView
+import nl.sielcken.launcheroo.ui.Scrim
 import nl.sielcken.launcheroo.ui.UndoBar
 import nl.sielcken.launcheroo.widget.Edge
 import nl.sielcken.launcheroo.widget.ResizeFrame
-import nl.sielcken.launcheroo.widget.WidgetPicker
 import nl.sielcken.launcheroo.widget.Widgets
 import java.util.concurrent.ConcurrentHashMap
 
@@ -102,14 +103,13 @@ class LauncherActivity : ComponentActivity() {
     private val widgets: Widgets by lazy { Widgets(this, widgetPermission::launch) }
     private val novaFile = registerForActivityResult(OpenDocument()) { uri -> if (uri != null) importNovaFrom(uri) }
     private var resizeFrame: View? = null
-    private var openMenu: PopupMenu? = null
 
     /** Can still be put back. */
     private var removed: PlacedItem? = null
     private lateinit var content: DragLayer
     private lateinit var home: HomeView
     private lateinit var icons: IconStore
-    private lateinit var menuAnchor: View
+    private lateinit var scrim: Scrim
 
     /** Installed apps by id. */
     private var apps: Map<String, App> = emptyMap()
@@ -126,12 +126,14 @@ class LauncherActivity : ComponentActivity() {
         SearchOverlay(
             this, launcherApp.shownApps, launcherApp.history, launcherApp.layout, icons,
             ::launchApp, launcherApp::recordPick, ::pickUpApp, if (hasStore()) ::searchStore else null,
+            onDim = { scrim.dim("search", it * PANEL_DIM) },
         ).also(content::addView)
     }
     private val folder by lazy {
         FolderOverlay(
             this, icons, ::launchApp, ::pickUpFromFolder,
             onEdited = { id, item -> launcherApp.updateLayout { it.replace(id, item) } },
+            onDim = { scrim.dim("folder", it * PANEL_DIM) },
         ).also(content::addView)
     }
 
@@ -141,6 +143,8 @@ class LauncherActivity : ComponentActivity() {
         }.also(content::addView)
     }
 
+    private val menu by lazy { PopupMenuView(this).also(content::addView) }
+
     private val undoBar by lazy {
         UndoBar(this).also { bar ->
             val margin = home.dock.height + home.paddingBottom + (16 * resources.displayMetrics.density).toInt()
@@ -149,9 +153,12 @@ class LauncherActivity : ComponentActivity() {
         }
     }
 
-    private val widgetPicker by lazy {
-        WidgetPicker(this, { widgets.cellsOf(it, home.grids, cellWidth, cellHeight) }, ::addWidget)
-            .also(content::addView)
+    private val overview: Overview by lazy {
+        Overview(
+            this, home, { widgets.cellsOf(it, home.grids, cellWidth, cellHeight) },
+            onProgress = { updateBars(overWallpaper = it < 0.5f) },
+            ::addWidget, ::openWallpapers, ::openSettings,
+        ).also(content::addView)
     }
     private val settingsOverlay: SettingsOverlay by lazy {
         val pages = SettingsPages(
@@ -181,10 +188,10 @@ class LauncherActivity : ComponentActivity() {
         window.isNavigationBarContrastEnforced = false
         home = HomeView(this, Settings(), homeListener).apply { id = R.id.home }
         icons = IconStore(applicationContext, IconStyle(home.iconSizePx, pack = null))
-        menuAnchor = View(this)
+        scrim = Scrim(this, blocksTouch = { drawer.isOpen })
         content = DragLayer(this).apply {
             addView(home)
-            addView(menuAnchor, FrameLayout.LayoutParams(1, 1))
+            addView(scrim)
         }
         setContentView(content)
 
@@ -233,15 +240,23 @@ class LauncherActivity : ComponentActivity() {
             feedShown = true
         }
         home.show(layout.pages, looks)
+        pageToReveal?.takeIf { it < layout.pages }?.let {
+            pageToReveal = null
+            home.pager.goToPage(it)
+        }
         // An undo brings these back.
         val before = launcherApp.beforeImport.value.layout?.items.orEmpty() + listOfNotNull(removed)
         widgets.deleteUnused((layout.items + before).mapNotNullTo(HashSet()) { (it.item as? WidgetItem)?.widgetId })
         WallpaperManager.getInstance(this)
             .setWallpaperOffsetSteps(1f / (layout.pages - 1).coerceAtLeast(1), 1f)
-        drawer
-        search
-        folder
-        settingsOverlay
+        // One per frame, so the first touches are answered in between.
+        if (!panelsReady) {
+            listOf({ drawer }, { search }, { folder }, { settingsOverlay }, { overview }, { menu }).forEach {
+                awaitFrame()
+                it()
+            }
+            panelsReady = true
+        }
         if (!watchesWallpaper) {
             watchesWallpaper = true
             val wallpaper = WallpaperManager.getInstance(this)
@@ -280,8 +295,17 @@ class LauncherActivity : ComponentActivity() {
         } else {
             var wasOpen = false
             while (closeOverlays()) wasOpen = true
-            if (!wasOpen) home.pager.goToPage(0)
+            // Coming back from an app shows the page it was opened from.
+            if (!wasOpen && !comingBack) home.pager.goToPage(0)
         }
+    }
+
+    /** From when another app covers home until home can be used again. */
+    private var comingBack = false
+
+    override fun onResume() {
+        super.onResume()
+        comingBack = false
     }
 
     override fun onStart() {
@@ -301,10 +325,14 @@ class LauncherActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        comingBack = true
         widgets.stop()
         search.close(animate = false)
         folder.close(animate = false)
-        settingsOverlay.close()
+        overview.close(animate = false)
+        drawer.close(animate = false)
+        settingsOverlay.close(animate = false)
+        closeMenu()
         editor.close()
     }
 
@@ -315,14 +343,11 @@ class LauncherActivity : ComponentActivity() {
 
     /** Closes the topmost panel. Returns false if nothing was open. */
     private fun closeOverlays(): Boolean = when {
-        openMenu != null -> true.also {
-            openMenu?.dismiss()
-            openMenu = null
-        }
+        menu.isOpen -> true.also { menu.close() }
         editor.isOpen -> true.also { editor.close() }
         resizeFrame != null -> true.also { endResize() }
         settingsOverlay.isOpen -> true.also { settingsOverlay.back() }
-        widgetPicker.isOpen -> true.also { widgetPicker.close() }
+        overview.isOpen -> true.also { overview.back() }
         folder.isOpen -> true.also { folder.close() }
         search.isOpen -> true.also { search.close() }
         drawer.isOpen -> true.also { drawer.close() }
@@ -344,15 +369,22 @@ class LauncherActivity : ComponentActivity() {
             }
         }
 
-        override fun onItemLongClick(item: PlacedItem, view: View) =
-            startDrag(DragSource.OnHome(item.id), (view as? AppIconView)?.icon ?: pictureOf(view), view)
+        override fun onItemLongClick(item: PlacedItem, view: View) {
+            val icon = view as? AppIconView
+            val place = content.placeOf(view, icon?.iconBounds ?: Rect(0, 0, view.width, view.height))
+            content.startSession(
+                HomeDrag(content, home, DragSource.OnHome(item.id), icon?.icon ?: pictureOf(view), place, view, dragActions),
+            )
+        }
 
         override fun onEmptyLongClick() = content.startSession(object : DragLayer.Session {
             override val image = null
+            override val from = null
+            override fun onHold() = showHomeMenu()
             override fun onDragStart() = Unit
             override fun onDragMove(x: Float, y: Float) = Unit
-            override fun onDrop(x: Float, y: Float) = Unit
-            override fun onReleasedInPlace() = showHomeMenu()
+            override fun onDrop(x: Float, y: Float) = null
+            override fun onLanded(done: () -> Unit) = done()
             override fun onCancel() = Unit
         })
 
@@ -362,6 +394,7 @@ class LauncherActivity : ComponentActivity() {
             widgets.createView(this@LauncherActivity, widget) { setUpWidget(item.id, widget) }
 
         override fun onSwipeStart(item: PlacedItem?, view: View?, up: Boolean, onDock: Boolean): Boolean {
+            if (overview.isOpen) return true // The sheet follows the finger.
             if (up && (item?.item as? FolderItem)?.swipeOpens == true) {
                 openFolder(item.id)
                 return false
@@ -371,8 +404,18 @@ class LauncherActivity : ComponentActivity() {
             return perform(swipe)
         }
 
-        override fun onSwipeMove(dy: Float) = drawer.dragBy(dy)
-        override fun onSwipeEnd(velocityY: Float) = drawer.endDrag(velocityY)
+        override fun onSwipeMove(dy: Float) = if (overview.isOpen) overview.dragBy(dy) else drawer.dragBy(dy)
+        override fun onSwipeEnd(velocityY: Float) =
+            if (overview.isOpen) overview.endDrag(velocityY) else drawer.endDrag(velocityY)
+
+        override fun onPinch(scale: Float) {
+            if (!overview.isOpen) overview.bringToFront()
+            overview.pinch(scale)
+        }
+
+        override fun onPinchEnd() = overview.endPinch()
+        override fun onOverviewTap() = overview.close()
+        override fun onAddPage() = addPage()
     }
 
     /** Returns true when the drawer now follows the finger. */
@@ -391,6 +434,7 @@ class LauncherActivity : ComponentActivity() {
         override val layout get() = launcherApp.layout.value ?: HomeLayout()
 
         override fun onDragStart(source: DragSource) {
+            closeMenu()
             folder.close()
             search.close()
             drawer.close()
@@ -399,16 +443,17 @@ class LauncherActivity : ComponentActivity() {
         override fun onDropped(source: DragSource, target: DropTarget): Boolean {
             val name = getString(R.string.new_folder)
             val changed = layout.drop(source, target, name) != layout
-            home.hopAfterDrop = changed
-            launcherApp.updateLayout { it.drop(source, target, name) }
+            if (changed) launcherApp.updateLayout { it.drop(source, target, name) }
             return changed
         }
 
-        override fun onMenu(source: DragSource) = showMenu(source)
+        override fun onMenu(source: DragSource, place: RectF?) = showMenu(source, place)
 
-        override fun onPageNeeded() = launcherApp.updateLayout { current ->
-            val lastIsUsed = current.items.any { it.page == current.pages - 1 }
-            if (lastIsUsed) current.copy(pages = current.pages + 1) else current
+        override fun onPageNeeded(): Boolean {
+            fun HomeLayout.lastIsUsed() = items.any { it.page == pages - 1 }
+            launcherApp.updateLayout { if (it.lastIsUsed()) it.copy(pages = it.pages + 1) else it }
+            // The new page can be saved already, but not on screen yet.
+            return layout.lastIsUsed() || layout.pages > home.pager.pageCount
         }
     }
 
@@ -420,34 +465,52 @@ class LauncherActivity : ComponentActivity() {
         return Bitmap.createBitmap(picture)
     }
 
-    private fun showHomeMenu() = showPopup(aroundFinger()) {
+    private fun showHomeMenu() = showPopup(aroundFinger()) { homeMenu() }
+
+    private fun MenuBuilder.homeMenu() {
         item(R.string.action_drawer) { drawer.open() }
         item(R.string.widgets, ::openWidgetPicker)
+        item(R.string.add_page, ::addPage)
         item(R.string.settings, ::openSettings)
-        item(R.string.wallpaper) { startActivity(Intent(Intent.ACTION_SET_WALLPAPER)) }
+        item(R.string.wallpaper, ::openWallpapers)
     }
 
-    private fun openWidgetPicker() {
-        widgetPicker.bringToFront()
-        widgetPicker.open()
+    private fun openWidgetPicker() = openOverview(withWidgets = true)
+
+    private fun openOverview(withWidgets: Boolean = false) {
+        overview.bringToFront()
+        overview.open(up = withWidgets)
+    }
+
+    private fun openWallpapers() {
+        overview.close()
+        startActivity(Intent(Intent.ACTION_SET_WALLPAPER))
     }
 
     private fun addToHome(appId: String) {
         val startPage = home.pager.currentPage.coerceAtLeast(0)
-        val place = launcherApp.layout.value?.firstFree(UNITS_PER_CELL, UNITS_PER_CELL, startPage, home.grids)
-        if (place == null) {
-            Toast.makeText(this, R.string.no_room, Toast.LENGTH_LONG).show()
-            return
-        }
         folder.close()
         search.close()
         drawer.close()
-        home.pager.goToPage(place.first)
-        launcherApp.updateLayout { it.add(AppItem(appId), place.first, place.second) }
+        addAndReveal { it.addWhereFree(AppItem(appId), UNITS_PER_CELL, UNITS_PER_CELL, startPage, home.grids) }
     }
 
+    private fun addPage() = launcherApp.updateLayout { layout ->
+        pageToReveal = layout.pages
+        layout.copy(pages = layout.pages + 1)
+    }
+
+    /** Adds one item to home and goes to the page where it landed. */
+    private fun addAndReveal(add: (HomeLayout) -> HomeLayout) = launcherApp.updateLayout { layout ->
+        add(layout).also { if (it != layout) pageToReveal = it.items.last().page }
+    }
+
+    /** Waits until the page exists. Written while the layout is saved, on another thread. */
+    @Volatile
+    private var pageToReveal: Int? = null
+
     private fun addWidget(info: AppWidgetProviderInfo) {
-        widgetPicker.close()
+        overview.close()
         val (columns, rows) = widgets.cellsOf(info, home.grids, cellWidth, cellHeight)
         val width = columns * UNITS_PER_CELL
         val height = rows * UNITS_PER_CELL
@@ -458,21 +521,15 @@ class LauncherActivity : ComponentActivity() {
             }
         }
         val startPage = home.pager.currentPage
-        if (launcherApp.layout.value?.firstFree(width, height, startPage, home.grids) == null) {
-            Toast.makeText(this, R.string.no_room, Toast.LENGTH_LONG).show()
-            return
-        }
         widgets.setUp(info) { widget ->
-            launcherApp.updateLayout { layout ->
-                val (page, area) = layout.firstFree(width, height, startPage, home.grids) ?: return@updateLayout layout
-                layout.add(widget, page, area)
-            }
+            addAndReveal { it.addWhereFree(widget, width, height, startPage, home.grids) }
         }
     }
 
     /** Sets up a widget that has a place on home but is not connected to its app yet. */
     private fun setUpWidget(id: Long, widget: WidgetItem) {
-        val info = widgets.find(widget.provider) ?: return
+        val info = widgets.find(widget.provider)
+            ?: return Toast.makeText(this, R.string.not_installed, Toast.LENGTH_SHORT).show()
         widgets.setUp(info) { ready -> launcherApp.updateLayout { it.replace(id, ready) } }
     }
 
@@ -485,7 +542,7 @@ class LauncherActivity : ComponentActivity() {
             }
             val mainUser = getSystemService(UserManager::class.java).getSerialNumberForUser(Process.myUserHandle())
             val import = importNova(backup, apps.keys, mainUser, launcherApp.settings.value)
-            AlertDialog.Builder(this@LauncherActivity)
+            AlertDialog.Builder(this@LauncherActivity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(R.string.import_nova)
                 .setMessage(describe(import))
                 .setNegativeButton(R.string.cancel, null)
@@ -568,19 +625,21 @@ class LauncherActivity : ComponentActivity() {
         home.feed.endResize()
     }
 
-    private fun startDrag(source: DragSource, image: Bitmap, origin: View?) =
-        content.startSession(HomeDrag(content, home, source, image, origin, dragActions))
-
-    private fun pickUpApp(app: App) {
-        startDrag(DragSource.NewApp(app.id), icons.cached(app) ?: return, origin = null)
+    private fun pickUp(source: DragSource, app: App, view: View, icon: Rect): HomeDrag? {
+        val image = icons.cached(app) ?: return null
+        return HomeDrag(content, home, source, image, content.placeOf(view, icon), origin = null, dragActions)
     }
 
-    private fun pickUpFromFolder(folderId: Long, app: App) {
+    private fun pickUpApp(app: App, view: View, icon: Rect) {
+        content.startSession(pickUp(DragSource.NewApp(app.id), app, view, icon) ?: return)
+    }
+
+    private fun pickUpFromFolder(folderId: Long, app: App, view: View, icon: Rect) {
         // Apps leave a home folder when dragged out, but always stay in the drawer.
         val inDrawer = launcherApp.layout.value?.get(folderId)?.page == DRAWER
         val source = if (inDrawer) DragSource.NewApp(app.id) else DragSource.InFolder(folderId, app.id)
-        val outside = HomeDrag(content, home, source, icons.cached(app) ?: return, origin = null, dragActions)
-        content.startSession(FolderDrag(folder, app, outside))
+        val outside = pickUp(source, app, view, icon) ?: return
+        content.startSession(FolderDrag(folder, app, outside, ::closeMenu))
     }
 
     private fun openFolder(id: Long) {
@@ -600,7 +659,7 @@ class LauncherActivity : ComponentActivity() {
 
     private fun useWallpaperColors(colors: WallpaperColors?) {
         wallpaperIsLight = (colors?.colorHints ?: 0) and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0
-        updateBars(overWallpaper = !drawer.isOpen)
+        updateBars(overWallpaper = !drawer.isOpen && !overview.isOpen)
     }
 
     /** Dark status icons on a light wallpaper, light ones everywhere else. */
@@ -616,10 +675,12 @@ class LauncherActivity : ComponentActivity() {
     private var shownBars = 0
     private var watchesWallpaper = false
     private var feedShown = false
+    private var panelsReady = false
 
     /** Home moves up a little and disappears while the drawer comes up. */
     private fun fadeHome(progress: Float) {
-        home.alpha = (1 - progress * 3).coerceAtLeast(0f)
+        home.alpha = (1 - progress / 0.45f).coerceAtLeast(0f)
+        scrim.dim("drawer", progress * DRAWER_DIM)
         home.translationY = -progress * home.height * 0.1f
         updateBars(overWallpaper = progress < 0.5f)
     }
@@ -627,64 +688,83 @@ class LauncherActivity : ComponentActivity() {
     private fun openDrawerFolder(id: Long, icon: Rect) {
         val item = launcherApp.layout.value?.get(id)?.item as? FolderItem ?: return
         folder.bringToFront()
-        folder.open(id, item, item.appIds.mapNotNull { apps[it] }, icon, home.boundsOf(home.pager))
+        folder.open(id, item, item.appIds.mapNotNull { apps[it] }, icon, home.boundsOf(home.pager), overDrawer = true)
     }
 
-    /** The menu shown after a long press without dragging. */
-    private fun showMenu(source: DragSource) {
+    private var menuLoading: Job? = null
+
+    private fun closeMenu() {
+        menuLoading?.cancel()
+        menu.close()
+    }
+
+    /** The menu of a long press. Dragging closes it. */
+    private fun showMenu(source: DragSource, place: RectF?) {
         val placed = (source as? DragSource.OnHome)?.let { launcherApp.layout.value?.get(it.id) }
         val app = when (source) {
             is DragSource.OnHome -> (placed?.item as? AppItem)?.let { apps[it.appId] }
             is DragSource.NewApp -> apps[source.appId]
             is DragSource.InFolder -> apps[source.appId]
         }
-        // A widget in the feed can be partly off screen.
-        val onHome = placed?.takeIf { it.page != FEED }?.let { home.viewOf(it.id) }?.let(home::boundsOf)
-        showPopup(onHome ?: aroundFinger()) {
-            if (app != null) shortcuts(app)
-            if (placed?.item is WidgetItem) item(R.string.resize) { startResize(placed) }
-            if (placed?.item is FolderItem) {
-                item(R.string.edit_folder) {
-                    openFolder(placed.id)
-                    folder.edit()
+        // A widget can fill the whole page, which leaves no room for a menu next to it.
+        val area = place?.takeIf { placed?.item !is WidgetItem }?.let { Rect().apply(it::roundOut) } ?: aroundFinger()
+        menuLoading?.cancel()
+        menuLoading = lifecycleScope.launch {
+            val shortcuts = app?.let { withContext(Dispatchers.IO) { shortcutItems(it) } }.orEmpty()
+            showPopup(area) { itemMenu(source, placed, app, shortcuts) }
+        }
+    }
+
+    private fun MenuBuilder.itemMenu(source: DragSource, placed: PlacedItem?, app: App?, shortcuts: List<MenuItem>) {
+        add(shortcuts)
+        startGroup()
+        if (placed?.item is WidgetItem) item(R.string.resize) { startResize(placed) }
+        if (placed?.item is FolderItem) {
+            item(R.string.edit_folder) {
+                openFolder(placed.id)
+                folder.edit()
+            }
+        }
+        if (app != null) {
+            item(R.string.edit_folder) {
+                folder.close()
+                editor.open(app)
+            }
+        }
+        when (source) {
+            is DragSource.OnHome -> item(R.string.remove) { placed?.let(::removeWithUndo) }
+            is DragSource.InFolder -> item(R.string.remove) {
+                folder.close()
+                launcherApp.updateLayout { it.removeFromFolder(source.folderId, source.appId) }
+            }
+            is DragSource.NewApp -> {
+                item(R.string.add_to_home) { addToHome(source.appId) }
+                if (app?.edit?.hidden == true) {
+                    item(R.string.show_app) { setHidden(source.appId, false) }
+                } else {
+                    drawerFolderMenu(source.appId)
+                    item(R.string.hide_app) { hideWithUndo(source.appId) }
                 }
             }
-            if (app != null) {
-                item(R.string.edit_folder) {
-                    folder.close()
-                    editor.open(app)
+        }
+        if (app != null) {
+            item(R.string.app_info) {
+                getSystemService(LauncherApps::class.java)
+                    .startAppDetailsActivity(app.info.componentName, app.info.user, null, null)
+            }
+            if (app.info.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM == 0) {
+                item(R.string.uninstall) {
+                    startActivity(
+                        Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.packageName, null))
+                            .putExtra(Intent.EXTRA_USER, app.info.user),
+                    )
                 }
             }
-            when (source) {
-                is DragSource.OnHome -> item(R.string.remove) { placed?.let(::removeWithUndo) }
-                is DragSource.InFolder -> item(R.string.remove) {
-                    folder.close()
-                    launcherApp.updateLayout { it.removeFromFolder(source.folderId, source.appId) }
-                }
-                is DragSource.NewApp -> {
-                    item(R.string.add_to_home) { addToHome(source.appId) }
-                    if (app?.edit?.hidden == true) {
-                        item(R.string.show_app) { setHidden(source.appId, false) }
-                    } else {
-                        drawerFolderMenu(source.appId)
-                        item(R.string.hide_app) { hideWithUndo(source.appId) }
-                    }
-                }
-            }
-            if (app != null) {
-                item(R.string.app_info) {
-                    getSystemService(LauncherApps::class.java)
-                        .startAppDetailsActivity(app.info.componentName, app.info.user, null, null)
-                }
-                if (app.info.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM == 0) {
-                    item(R.string.uninstall) {
-                        startActivity(
-                            Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.packageName, null))
-                                .putExtra(Intent.EXTRA_USER, app.info.user),
-                        )
-                    }
-                }
-            }
+        }
+        // A full page has no empty spot to press for this menu.
+        if (placed != null) {
+            startGroup()
+            submenu(R.string.home_menu) { homeMenu() }
         }
     }
 
@@ -725,13 +805,13 @@ class LauncherActivity : ComponentActivity() {
         launcherApp.updateLayout { it.remove(item.id) }
     }
 
-    private fun MenuBuilder.shortcuts(app: App) {
+    private fun shortcutItems(app: App): List<MenuItem> {
         val launcherApps = getSystemService(LauncherApps::class.java)
         val iconSize = (24 * resources.displayMetrics.density).toInt()
-        shortcutsOf(app, launcherApps).forEach { shortcut ->
+        return shortcutsOf(app, launcherApps).mapNotNull { shortcut ->
             val icon = launcherApps.getShortcutIconDrawable(shortcut, resources.displayMetrics.densityDpi)
-            val name = (shortcut.shortLabel ?: shortcut.longLabel ?: return@forEach).toString()
-            item(name, icon?.toBitmap(iconSize, iconSize)?.toDrawable(resources)) {
+            val name = (shortcut.shortLabel ?: shortcut.longLabel ?: return@mapNotNull null).toString()
+            MenuItem(name, icon?.toBitmap(iconSize, iconSize)?.toDrawable(resources), startsGroup = false) {
                 try {
                     launcherApps.startShortcut(shortcut, null, null)
                     launcherApp.recordLaunch(app)
@@ -740,7 +820,6 @@ class LauncherActivity : ComponentActivity() {
                 }
             }
         }
-        startGroup()
     }
 
     private fun MenuBuilder.drawerFolderMenu(appId: String) {
@@ -769,26 +848,27 @@ class LauncherActivity : ComponentActivity() {
         }
     }
 
-    private inner class MenuBuilder(private val menu: Menu, private val area: Rect) {
-        private var group = 0
+    private inner class MenuBuilder(private val area: Rect) {
+        val items = ArrayList<MenuItem>()
+        private var startsGroup = false
 
         /** Draws a line before the next item. */
         fun startGroup() {
-            group++
+            startsGroup = true
         }
 
-        /** A menu of its own, because Android gives no way to close its submenus from here. */
+        fun add(ready: List<MenuItem>) {
+            items += ready
+        }
+
+        /** Takes the place of this menu. */
         fun submenu(title: Int, build: MenuBuilder.() -> Unit) = item(title) { showPopup(area, build) }
 
         fun item(title: Int, action: () -> Unit) = item(getString(title), action)
 
-        fun item(title: String, action: () -> Unit) = item(title, null, action)
-
-        fun item(title: String, icon: Drawable?, action: () -> Unit) {
-            menu.add(group, Menu.NONE, Menu.NONE, title).setIcon(icon).setOnMenuItemClickListener {
-                action()
-                true
-            }
+        fun item(title: String, action: () -> Unit) {
+            items += MenuItem(title, icon = null, startsGroup, action)
+            startsGroup = false
         }
     }
 
@@ -800,21 +880,12 @@ class LauncherActivity : ComponentActivity() {
     }
 
     /** Shows a menu below [area], or above it when there is no room. */
-    private fun showPopup(area: Rect, build: MenuBuilder.() -> Unit) {
-        menuAnchor.layoutParams = FrameLayout.LayoutParams(area.width(), area.height())
-        menuAnchor.x = area.left.toFloat()
-        menuAnchor.y = area.top.toFloat()
-        val popup = PopupMenu(this, menuAnchor)
-        popup.setForceShowIcon(true)
-        popup.menu.setGroupDividerEnabled(true)
-        MenuBuilder(popup.menu, area).build()
-        popup.setOnDismissListener { if (openMenu === popup) openMenu = null }
-        openMenu = popup
-        menuAnchor.post { if (openMenu === popup) popup.show() }
-    }
+    private fun showPopup(area: Rect, build: MenuBuilder.() -> Unit) =
+        menu.open(area, MenuBuilder(area).apply(build).items)
 
     private fun openSettings() {
-        drawer.close(animate = false)
+        drawer.close()
+        overview.close(animate = false)
         settingsOverlay.bringToFront()
         settingsOverlay.open()
     }
@@ -892,11 +963,13 @@ class LauncherActivity : ComponentActivity() {
     private fun moveWallpaper(page: Float) {
         val token = home.windowToken ?: return
         WallpaperManager.getInstance(this)
-            .setWallpaperOffsets(token, page.coerceAtLeast(0f) / (home.pager.pageCount - 1).coerceAtLeast(1), 0.5f)
+            .setWallpaperOffsets(token, (page / (home.pager.pageCount - 1).coerceAtLeast(1)).coerceIn(0f, 1f), 0.5f)
     }
 
     private companion object {
         const val TAG = "Launcheroo"
+        const val DRAWER_DIM = 0.5f
+        const val PANEL_DIM = 0.3f
         const val PLAY_STORE = "com.android.vending"
     }
 }

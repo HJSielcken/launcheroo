@@ -30,6 +30,7 @@ class WidgetView(context: Context) : AppWidgetHostView(context) {
     private val longPress = Runnable { performLongClick() }
     private var downX = 0f
     private var downY = 0f
+    private var touchedList: View? = null
 
     /** Android adds a margin around widgets by default. */
     override fun setAppWidget(appWidgetId: Int, info: AppWidgetProviderInfo?) {
@@ -49,9 +50,8 @@ class WidgetView(context: Context) : AppWidgetHostView(context) {
                 downX = event.x
                 downY = event.y
                 // In the feed, a list first scrolls itself and then the feed. A short list leaves it all to the feed.
-                listAt(this, downX.toInt(), downY.toInt())?.let {
-                    it.isNestedScrollingEnabled = it.canScrollVertically(1) || it.canScrollVertically(-1)
-                }
+                touchedList = listAt(this, downX.toInt(), downY.toInt())
+                touchedList?.let { it.isNestedScrollingEnabled = it.canScroll }
                 postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
             }
             MotionEvent.ACTION_MOVE ->
@@ -62,13 +62,20 @@ class WidgetView(context: Context) : AppWidgetHostView(context) {
         return true // Keeps receiving the gesture, also where the widget itself has nothing to tap.
     }
 
+    /** Lists claim every swipe, also when they have nothing to scroll. Then it is a swipe on home. */
+    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+        if (!disallowIntercept || touchedList?.canScroll != false) super.requestDisallowInterceptTouchEvent(disallowIntercept)
+    }
+
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         removeCallbacks(longPress)
     }
 
-    /** Whether there is a scrolling list at this point of the widget. */
-    fun hasListAt(x: Int, y: Int): Boolean = listAt(this, x, y) != null
+    /** Whether there is a list at this point of the widget that has more than it shows. */
+    fun hasListAt(x: Int, y: Int): Boolean = listAt(this, x, y)?.canScroll == true
+
+    private val View.canScroll get() = canScrollVertically(1) || canScrollVertically(-1)
 
     private fun listAt(view: View, x: Int, y: Int): View? {
         if (view.visibility != VISIBLE || !Rect(0, 0, view.width, view.height).contains(x, y)) return null

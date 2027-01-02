@@ -3,7 +3,9 @@ package nl.sielcken.launcheroo.folder
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Rect
-import android.view.animation.Interpolator
+import android.graphics.RectF
+import android.view.View
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -25,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -32,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -45,7 +49,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.pow
 import kotlin.math.roundToInt
 import nl.sielcken.launcheroo.R
 import nl.sielcken.launcheroo.apps.App
@@ -54,7 +57,8 @@ import nl.sielcken.launcheroo.home.FolderItem
 import nl.sielcken.launcheroo.ui.AppCell
 import nl.sielcken.launcheroo.ui.LaunchFromView
 import nl.sielcken.launcheroo.ui.Panel
-import nl.sielcken.launcheroo.ui.PanelColor
+import nl.sielcken.launcheroo.ui.LauncherooTheme
+import nl.sielcken.launcheroo.ui.RaisedColor
 import nl.sielcken.launcheroo.ui.panelChanged
 
 /** An open folder: a small window that grows out of its icon. */
@@ -63,15 +67,17 @@ class FolderOverlay(
     context: Context,
     private val icons: IconStore,
     private val onLaunch: LaunchFromView,
-    private val onLongPress: (folderId: Long, App) -> Unit,
+    private val onLongPress: (folderId: Long, App, View, Rect) -> Unit,
     private val onEdited: (folderId: Long, FolderItem) -> Unit,
+    /** How far the folder is open, from 0 to 1. */
+    private val onDim: (Float) -> Unit,
 ) : FrameLayout(context), Panel {
 
     private var folder by mutableStateOf<FolderItem?>(null)
     private var window by mutableStateOf<FolderWindow?>(null)
     private var editing by mutableStateOf(false)
     private var dragged by mutableStateOf<String?>(null)
-    private val scroll = LazyGridState()
+    private var scroll by mutableStateOf(LazyGridState())
 
     var apps by mutableStateOf<List<App>>(emptyList())
         private set
@@ -80,7 +86,7 @@ class FolderOverlay(
     override var isOpen = false
         private set
 
-    private val compose = ComposeView(context).apply { setContent { this@FolderOverlay.Content() } }
+    private val compose = ComposeView(context).apply { setContent { LauncherooTheme { this@FolderOverlay.Content() } } }
 
     init {
         visibility = INVISIBLE
@@ -88,14 +94,16 @@ class FolderOverlay(
     }
 
     /** Opens at [icon], staying inside [area]. Both are in this view's coordinates. */
-    fun open(id: Long, item: FolderItem, folderApps: List<App>, icon: Rect, area: Rect) {
+    fun open(id: Long, item: FolderItem, folderApps: List<App>, icon: Rect, area: Rect, overDrawer: Boolean = false) {
+        this.overDrawer = overDrawer
         folderId = id
         folder = item
         apps = folderApps
         dragged = null
         editing = false
         isOpen = true
-        scroll.requestScrollToItem(0)
+        // A new list, so the apps of the last folder do not move away in this one.
+        scroll = LazyGridState()
 
         val columns = folderColumns(folderApps.size)
         val rows = ((folderApps.size + columns - 1) / columns).coerceAtMost(FOLDER_VISIBLE_ROWS)
@@ -115,7 +123,15 @@ class FolderOverlay(
         visibility = VISIBLE
         panelChanged()
         compose.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(OPEN_MS)
-            .setInterpolator(GROW).withEndAction(null)
+            .setInterpolator(GROW).setUpdateListener { dim(compose.alpha) }.withEndAction(null)
+    }
+
+    /** The drawer covers what normally gets darker behind a folder. */
+    private var overDrawer = false
+
+    private fun dim(amount: Float) {
+        setBackgroundColor(Color.Black.copy(alpha = if (overDrawer) DRAWER_DIM * amount else 0f).toArgb())
+        onDim(if (overDrawer) 0f else amount)
     }
 
     fun close(animate: Boolean = true) {
@@ -129,6 +145,7 @@ class FolderOverlay(
                 .withEndAction { visibility = INVISIBLE }
         } else {
             visibility = INVISIBLE
+            dim(0f)
         }
     }
 
@@ -136,10 +153,22 @@ class FolderOverlay(
         editing = true
     }
 
+    private val scrolled get() =
+        window?.let { scroll.firstVisibleItemIndex / it.columns * it.cellHeight + scroll.firstVisibleItemScrollOffset } ?: 0
+
+    /** Where the icon of [app] is. */
+    fun placeOf(app: App): RectF? {
+        val window = window ?: return null
+        val index = apps.indexOfFirst { it.id == app.id }.takeIf { it >= 0 } ?: return null
+        val size = icons.style.sizePx
+        val left = window.bounds.left + index % window.columns * window.cellWidth + (window.cellWidth - size) / 2f
+        val top = window.bounds.top + window.padding + index / window.columns * window.cellHeight - scrolled + dp(ICON_TOP)
+        return RectF(left, top.toFloat(), left + size, top.toFloat() + size)
+    }
+
     /** Moves [app] to the place under the finger. Returns false when the finger left the window. */
     fun reorder(app: App, x: Float, y: Float): Boolean {
-        val scrollY = window?.let { scroll.firstVisibleItemIndex / it.columns * it.cellHeight + scroll.firstVisibleItemScrollOffset }
-        val index = window?.indexAt(x, y, scrollY ?: 0, apps.size) ?: return false
+        val index = window?.indexAt(x, y, scrolled, apps.size) ?: return false
         dragged = app.id
         if (apps.getOrNull(index)?.id != app.id) {
             apps = apps.filter { it.id != app.id }.toMutableList().apply { add(index.coerceAtMost(size), app) }
@@ -173,19 +202,21 @@ class FolderOverlay(
                 Modifier
                     .offset { IntOffset(window.bounds.left, window.bounds.top) }
                     .then(size)
-                    .background(PanelColor, RoundedCornerShape(24.dp))
+                    .background(RaisedColor, RoundedCornerShape(24.dp))
                     .clickable(remember { MutableInteractionSource() }, indication = null) {}
                     .padding(top = PADDING.dp)
                     .testTag("folder"),
             ) {
-                LazyVerticalGrid(GridCells.Fixed(window.columns), state = scroll, modifier = Modifier.weight(1f)) {
-                    items(apps, key = { it.id }) { app ->
-                        AppCell(
-                            app, icons, onLaunch,
-                            onLongPress = { onLongPress(folderId, it) },
-                            modifier = Modifier.animateItem().height(CELL_HEIGHT.dp)
-                                .alpha(if (app.id == dragged) 0f else 1f),
-                        )
+                key(scroll) {
+                    LazyVerticalGrid(GridCells.Fixed(window.columns), state = scroll, modifier = Modifier.weight(1f)) {
+                        items(apps, key = { it.id }) { app ->
+                            AppCell(
+                                app, icons, onLaunch,
+                                onLongPress = { pressed, view, icon -> onLongPress(folderId, pressed, view, icon) },
+                                modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null).height(CELL_HEIGHT.dp)
+                                    .alpha(if (app.id == dragged) 0f else 1f),
+                            )
+                        }
                     }
                 }
                 Box(Modifier.fillMaxWidth().height(TITLE_HEIGHT.dp), contentAlignment = Alignment.Center) {
@@ -225,8 +256,10 @@ class FolderOverlay(
         const val PADDING = 6
         const val TITLE_HEIGHT = 40
         const val MARGIN = 8
-        const val OPEN_MS = 250L
-        const val CLOSE_MS = 250L
-        val GROW = Interpolator { t -> 1 - (1 - t).pow(5) }
+        const val ICON_TOP = 4
+        const val DRAWER_DIM = 0.5f
+        const val OPEN_MS = 280L
+        const val CLOSE_MS = 200L
+        val GROW = PathInterpolator(0.2f, 0.6f, 0.1f, 1f)
     }
 }

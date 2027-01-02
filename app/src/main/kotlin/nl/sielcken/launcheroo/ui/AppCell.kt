@@ -4,6 +4,7 @@ import android.graphics.Typeface
 import android.view.View
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -34,12 +35,10 @@ import androidx.compose.ui.unit.sp
 import nl.sielcken.launcheroo.apps.App
 import nl.sielcken.launcheroo.apps.IconStore
 
-val PanelColor = Color(0xFF121212)
-val AccentColor = Color(0xFFD64526)
 private val condensed = FontFamily(Typeface.create("sans-serif-condensed", Typeface.NORMAL))
 val LabelStyle = TextStyle(color = Color.White, fontSize = 13.sp, fontFamily = condensed, textAlign = TextAlign.Center)
 
-/** Opens an app; the view and bounds say where the launch animation starts. */
+/** An app and where its icon is, so that what happens next can start there. */
 typealias LaunchFromView = (App, View, android.graphics.Rect) -> Unit
 
 @Composable
@@ -47,7 +46,7 @@ fun AppCell(
     app: App,
     icons: IconStore,
     onLaunch: LaunchFromView,
-    onLongPress: (App) -> Unit,
+    onLongPress: LaunchFromView,
     modifier: Modifier = Modifier,
     labelLines: Int = 1,
 ) {
@@ -56,24 +55,19 @@ fun AppCell(
     val iconSize = with(LocalDensity.current) { style.sizePx.toDp() }
     val icon by produceState(icons.cached(app), app, style) { value = icons.get(app) }
     var bounds by remember { mutableStateOf(Rect.Zero) }
+    val touches = remember { MutableInteractionSource() }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier.combinedClickable(
+            interactionSource = touches,
+            indication = null,
             hapticFeedbackEnabled = false, // The drag layer gives its own feedback.
-            onLongClick = { onLongPress(app) },
-            onClick = {
-                onLaunch(
-                    app,
-                    view,
-                    android.graphics.Rect(
-                        bounds.left.toInt(), bounds.top.toInt(), bounds.right.toInt(), bounds.bottom.toInt(),
-                    ),
-                )
-            },
+            onLongClick = { onLongPress(app, view, bounds.toAndroid()) },
+            onClick = { onLaunch(app, view, bounds.toAndroid()) },
         ),
     ) {
         Spacer(Modifier.height(4.dp))
-        val iconModifier = Modifier.size(iconSize).onGloballyPositioned { bounds = it.boundsInRoot() }
+        val iconModifier = Modifier.size(iconSize).onGloballyPositioned { bounds = it.boundsInRoot() }.shrinksWhenPressed(touches)
         icon?.let { Image(it.asImageBitmap(), contentDescription = null, modifier = iconModifier) }
             ?: Spacer(iconModifier)
         BasicText(
@@ -85,3 +79,5 @@ fun AppCell(
         )
     }
 }
+
+fun Rect.toAndroid() = android.graphics.Rect(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())

@@ -1,6 +1,5 @@
 package nl.sielcken.launcheroo.settings
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
@@ -23,8 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -45,14 +41,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -66,9 +58,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,8 +71,8 @@ import nl.sielcken.launcheroo.R
 import nl.sielcken.launcheroo.apps.App
 import nl.sielcken.launcheroo.apps.installedIconPacks
 import nl.sielcken.launcheroo.home.HomeLayout
-import nl.sielcken.launcheroo.ui.AccentColor
 import nl.sielcken.launcheroo.ui.PanelColor
+import nl.sielcken.launcheroo.ui.SearchField
 
 /** Bringing over a Nova Launcher backup. */
 class SettingsImport(val canUndo: Flow<Boolean>, val onImport: () -> Unit, val onUndo: () -> Unit)
@@ -180,7 +170,7 @@ fun SettingsPanel(
             .semantics { testTagsAsResourceId = true },
     ) {
         Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            SearchField(query, onQuery, onSearching, Modifier.weight(1f))
+            SettingsSearch(query, onQuery, onSearching, Modifier.weight(1f))
             TextButton(onDone) { Text(stringResource(R.string.done)) }
         }
         Column(Modifier.verticalScroll(rememberScrollState()).testTag("settings_list")) {
@@ -198,7 +188,7 @@ fun SettingsPanel(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SearchField(query: String, onQuery: (String) -> Unit, onSearching: (Boolean) -> Unit, modifier: Modifier) {
+private fun SettingsSearch(query: String, onQuery: (String) -> Unit, onSearching: (Boolean) -> Unit, modifier: Modifier) {
     val hint = stringResource(R.string.search_settings)
     var focused by remember { mutableStateOf(false) }
     val keyboard = WindowInsets.isImeVisible
@@ -208,39 +198,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, onSearching: (
         if (keyboard) keyboardSeen = true
         onSearching(focused && (keyboard || !keyboardSeen))
     }
-    Row(
-        modifier.height(48.dp).background(Color(0xFF2E2E2E), RoundedCornerShape(22.dp)),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Image(painterResource(R.drawable.ic_search), null, Modifier.padding(horizontal = 14.dp).size(22.dp))
-        BasicTextField(
-            value = query,
-            onValueChange = onQuery,
-            singleLine = true,
-            textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
-            cursorBrush = SolidColor(AccentColor),
-            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
-            decorationBox = { field ->
-                if (query.isEmpty()) Text(hint, color = Color.Gray, fontSize = 16.sp)
-                field()
-            },
-            modifier = Modifier
-                .weight(1f)
-                .onFocusChanged { focused = it.isFocused }
-                .semantics { contentDescription = hint }
-                .testTag("settings_search"),
-        )
-        if (query.isNotEmpty()) {
-            val clear = stringResource(R.string.clear)
-            Text(
-                "✕",
-                Modifier.clickable { onQuery("") }.padding(12.dp).semantics { contentDescription = clear },
-                Color.White,
-                fontSize = with(LocalDensity.current) { 16.dp.toSp() }, // Fits the field at any text size.
-                lineHeight = with(LocalDensity.current) { 24.dp.toSp() },
-            )
-        }
-    }
+    SearchField(query, onQuery, hint, "settings_search", modifier, onFocused = { focused = it })
 }
 
 @Composable

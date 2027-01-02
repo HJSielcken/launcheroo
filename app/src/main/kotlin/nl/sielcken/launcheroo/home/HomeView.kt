@@ -1,18 +1,25 @@
 package nl.sielcken.launcheroo.home
 
 import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Rect
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowInsets
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.min
 import kotlin.math.roundToInt
 import nl.sielcken.launcheroo.R
 import nl.sielcken.launcheroo.settings.Settings
@@ -41,6 +48,14 @@ class HomeView(
         fun onSwipeStart(item: PlacedItem?, view: View?, up: Boolean, onDock: Boolean): Boolean
         fun onSwipeMove(dy: Float)
         fun onSwipeEnd(velocityY: Float)
+
+        /** Two fingers move towards each other, below 1, or apart, above 1. */
+        fun onPinch(scale: Float)
+        fun onPinchEnd()
+
+        /** A tap on the page in the middle of the overview. */
+        fun onOverviewTap()
+        fun onAddPage()
     }
 
     var settings = settings
@@ -72,6 +87,7 @@ class HomeView(
             }
 
             override fun isTakenAt(x: Float, y: Float): Boolean {
+                if (inOverview) return false
                 if (pageAt(y) == FEED) return true
                 val widget = itemAt(x, y)?.view as? WidgetView ?: return false
                 val bounds = boundsOf(widget)
@@ -86,6 +102,7 @@ class HomeView(
     init {
         orientation = VERTICAL
         val workspace = FrameLayout(context).apply {
+            clipChildren = false // In the overview, the pages next to the small one show too.
             addView(pager)
             addView(indicator, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(2f), Gravity.BOTTOM))
         }
@@ -125,7 +142,8 @@ class HomeView(
         while (pager.pageCount > pages) pager.removeViewAt(pager.childCount - 1)
 
         val ids = looks.mapTo(HashSet()) { it.placed.id }
-        shown.entries.removeIf { (id, item) -> (id !in ids).also { if (it) remove(item.view) } }
+        val before = shown.size
+        shown.entries.removeIf { (id, item) -> (id !in ids).also { if (it) leave(item.view) } }
         for (look in looks) {
             val page = gridOf(look.placed.page) ?: continue
             val current = shown[look.placed.id]
@@ -133,27 +151,120 @@ class HomeView(
                 current.look.placed.item == look.placed.item && (current.look.placed.page == DOCK) == (look.placed.page == DOCK)
             val view = if (sameLook) current.view else createView(look).also { current?.let { old -> remove(old.view) } }
             shown[look.placed.id] = Shown(look, view)
-            view.visibility = VISIBLE
+            view.visibility = if (look.placed.id == hidden) INVISIBLE else VISIBLE
             page.place(view, look.placed.area)
             if (revealInFeed && current == null && look.placed.page == FEED) {
                 revealInFeed = false
                 feed.reveal(view)
             }
-            val moved = current == null || !sameLook || current.look.placed != look.placed
-            if (hopAfterDrop && moved && view is AppIconView) hop(view)
+            val from = current?.look?.placed
+            val moved = from != null && (from.page != look.placed.page || from.area != look.placed.area)
+            val wait = waiting
+            when {
+                wait != null && wait.view == null && if (wait.id == null) current == null else wait.id == look.placed.id && moved -> {
+                    wait.view = view
+                    view.visibility = VISIBLE
+                    // The name can be there before the icon arrives.
+                    if (view is AppIconView) view.hidesIcon = true else view.alpha = 0f
+                }
+                moved && from.page == look.placed.page && from.area.width == look.placed.area.width &&
+                    from.area.height == look.placed.area.height ->
+                    slide(view, page.boundsOf(from.area), page.boundsOf(look.placed.area))
+                from == null && before in 1..looks.size && looks.size - before <= 2 -> enter(view)
+            }
         }
-        hopAfterDrop = false
+        waiting?.takeIf { it.view != null }?.let { it.onShown?.let { done -> finishLanding(it, done) } }
+    }
+
+    /** A dragged item that is about to get its place here. [id] is null when it is new on home. */
+    private class Waiting(val id: Long?) {
+        var view: View? = null
+        var onShown: (() -> Unit)? = null
+    }
+
+    private var waiting: Waiting? = null
+
+    /** The item that is being dragged. */
+    private var hidden: Long? = null
+
+    fun hide(id: Long) {
+        hidden = id
+        viewOf(id)?.visibility = INVISIBLE
+    }
+
+    fun unhide() {
+        hidden?.let { viewOf(it)?.visibility = VISIBLE }
+        hidden = null
+    }
+
+    /** The next [show] has the dropped item in its new place, which stays empty until [land]. */
+    fun expect(id: Long?) {
+        waiting = Waiting(id)
+    }
+
+    fun expectNothing() {
+        waiting = null
+    }
+
+    /** The image of the dropped item arrived. Calls [done] once the item itself can take its place. */
+    fun land(done: () -> Unit) {
+        hidden = null
+        val wait = waiting ?: return done()
+        if (wait.view != null) return finishLanding(wait, done)
+        wait.onShown = done
+        postDelayed({ if (waiting === wait) finishLanding(wait, done) }, LONGEST_WAIT_MS)
+    }
+
+    private fun finishLanding(wait: Waiting, done: () -> Unit) {
+        waiting = null
+        val view = wait.view ?: wait.id?.let(::viewOf)
+        view?.visibility = VISIBLE
+        view?.alpha = 1f
+        if (view is AppIconView) {
+            view.hidesIcon = false
+            hop(view)
+        }
+        done()
+    }
+
+    private fun slide(view: View, from: Rect, to: Rect) {
+        view.translationX = (from.left - to.left).toFloat()
+        view.translationY = (from.top - to.top).toFloat()
+        view.animate().translationX(0f).translationY(0f).setDuration(SLIDE_MS).setInterpolator(SLIDE)
+    }
+
+    private fun enter(view: View) {
+        view.alpha = 0f
+        view.scaleX = 0.8f
+        view.scaleY = 0.8f
+        view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(ENTER_MS).setInterpolator(DecelerateInterpolator(2f))
+    }
+
+    private fun leave(view: View) {
+        if (view.visibility != VISIBLE || !ValueAnimator.areAnimatorsEnabled()) {
+            remove(view)
+            return
+        }
+        view.animate().cancel()
+        view.animate().alpha(0f).scaleX(0.8f).scaleY(0.8f).setDuration(LEAVE_MS).withEndAction { remove(view) }
+    }
+
+    /** Where an icon is inside [cell] of a page, both in this view's coordinates. */
+    fun iconPlaceIn(cell: Rect, page: Int): Rect {
+        // All icons on a page have the same size, and the same room for a name.
+        val labels = settings.homeLabels && page != DOCK
+        val label = if (labels) AppIconView.labelHeight(resources.displayMetrics) else 0f
+        val left = cell.centerX() - iconSizePx / 2
+        val top = cell.top + ((cell.height() - iconSizePx - label) / 2).toInt()
+        return Rect(left, top, left + iconSizePx, top + iconSizePx)
     }
 
     /** Set after adding a widget to the feed, to scroll to it. */
     var revealInFeed = false
 
-    /** Set after a drop: what landed makes two small jumps, like a kangaroo. */
-    var hopAfterDrop = false
-
+    /** What landed makes one small jump, like a kangaroo. */
     private fun hop(view: View) {
-        val high = -dp(10f).toFloat()
-        ObjectAnimator.ofFloat(view, TRANSLATION_Y, 0f, high, 0f, high / 3, 0f).setDuration(HOP_MS).start()
+        ObjectAnimator.ofFloat(view, TRANSLATION_Y, 0f, -dp(5f).toFloat(), 0f).setDuration(HOP_MS).start()
     }
 
     fun viewOf(id: Long): View? = shown[id]?.view
@@ -203,7 +314,7 @@ class HomeView(
                 }
             }
         }
-        val labelSize = LABEL_SP.takeIf { settings.homeLabels && look.placed.page != DOCK }
+        val labelSize = AppIconView.LABEL_SP.takeIf { settings.homeLabels && look.placed.page != DOCK }
         return AppIconView(context, look.icon, look.label, labelSize).apply {
             if (item is FolderItem) contentDescription = resources.getString(R.string.spoken_folder, look.label)
             setOnClickListener { shown[id]?.let { listener.onItemClick(it.look.placed, this) } }
@@ -214,12 +325,91 @@ class HomeView(
         }
     }
 
+    /** While set, touches move between the pages, and nothing on the pages reacts. */
+    var inOverview = false
+
+    /** The size of a page that fits above [bottom], compared to normal. */
+    fun overviewScale(bottom: Float) = min(OVERVIEW_SCALE, (bottom - paddingTop) / pager.height * OVERVIEW_FILL)
+
+    /** From 0, the normal home screen, to 1: pages made smaller to fit above [bottom], without the dock. */
+    fun setOverview(progress: Float, bottom: Float) {
+        val room = bottom - paddingTop
+        val small = overviewScale(bottom)
+        val scale = 1 - (1 - small) * progress
+        pager.pivotX = pager.width / 2f
+        pager.pivotY = 0f
+        pager.scaleX = scale
+        pager.scaleY = scale
+        pager.translationY = (room - pager.height * small) / 2 * progress
+        pager.spread = progress
+        dock.alpha = 1 - progress
+        dock.visibility = if (progress == 1f) INVISIBLE else VISIBLE
+        setBackgroundColor(Color.argb((OVERVIEW_DIM * progress).toInt(), 0, 0, 0))
+    }
+
+    private fun touchOverview(event: MotionEvent) {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            downX = event.x
+            downY = event.y
+            tapping = true
+        }
+        if (hypot(event.x - downX, event.y - downY) > touchSlop) tapping = false
+        if (!pager.isDragging && swipes.onTouch(event)) return
+        // The small page moves as far as the finger.
+        val inPager = MotionEvent.obtain(event)
+        inPager.transform(Matrix().apply { setScale(1 / pager.scaleX, 1 / pager.scaleY) })
+        pager.track(inPager)
+        inPager.recycle()
+        if (event.actionMasked == MotionEvent.ACTION_UP && tapping &&
+            event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout()
+        ) tapOverview(event.x - width / 2f)
+    }
+
+    private fun tapOverview(fromMiddle: Float) {
+        val page = pager.currentPage
+        when {
+            abs(fromMiddle) < pager.width * pager.scaleX / 2 -> listener.onOverviewTap()
+            fromMiddle < 0 -> pager.goToPage(page - 1)
+            page < pager.pageCount - 1 -> pager.goToPage(page + 1)
+            else -> listener.onAddPage()
+        }
+    }
+
+    private val pinch = Pinch(context, { listener.onPinch(it) }, { listener.onPinchEnd() })
+    private var pinching = false
+    private var tapping = false
+
+    /** The overview can close halfway a touch. What was touched first gets the rest. */
+    private var touchingOverview = false
+
     private val emptyLongPress = Runnable { listener.onEmptyLongClick() }
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var downX = 0f
     private var downY = 0f
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            touchingOverview = inOverview
+            pinching = false
+        }
+        // The fingers of a pinch never land at the same time, so the first may have started to swipe.
+        val justStarted = event.eventTime - event.downTime < PINCH_START_MS
+        val isPinch = pinch.onTouch(event, mayStart = justStarted || !pager.isDragging && !swipes.isSwiping)
+        if (isPinch && !pinching) {
+            val cancel = MotionEvent.obtain(event)
+            cancel.action = MotionEvent.ACTION_CANCEL
+            touch(cancel)
+            cancel.recycle()
+        }
+        pinching = isPinch
+        return isPinch || touch(event)
+    }
+
+    private fun touch(event: MotionEvent): Boolean {
+        if (touchingOverview) {
+            touchOverview(event)
+            return true
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = event.x
@@ -256,7 +446,22 @@ class HomeView(
         const val DOCK_PADDING_DP = 7f
         /** Swipes that start just above the dock still count as on the dock. */
         const val DOCK_SWIPE_MARGIN_DP = 20f
-        const val HOP_MS = 360L
-        const val LABEL_SP = 13f
+        const val HOP_MS = 220L
+        const val SLIDE_MS = 300L
+        const val ENTER_MS = 220L
+
+        /** Starts slowly enough to see which way an icon goes. */
+        val SLIDE = PathInterpolator(0.3f, 0f, 0.1f, 1f)
+        const val LEAVE_MS = 140L
+        const val LONGEST_WAIT_MS = 1000L
+
+        // As in Nova Launcher.
+        const val OVERVIEW_SCALE = 0.7f
+
+        /** The part of the height that small pages can take. */
+        const val OVERVIEW_FILL = 0.96f
+        /** As dark as behind search and folders. */
+        const val OVERVIEW_DIM = 77
+        const val PINCH_START_MS = 300
     }
 }

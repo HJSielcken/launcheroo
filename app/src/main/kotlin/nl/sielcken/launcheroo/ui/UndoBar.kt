@@ -26,22 +26,27 @@ class UndoBar(context: Context) : TextView(context) {
         setPadding((28 * density).toInt(), 0, (28 * density).toInt(), 0)
         background = GradientDrawable().apply {
             cornerRadius = 24 * density
-            setColor(PanelColor.toArgb())
+            setColor(FieldColor.toArgb())
         }
         visibility = GONE
     }
 
     /** [message] is only spoken. */
     fun show(message: String, onUndo: () -> Unit, onExpired: () -> Unit) {
-        hide()
+        expireNow()
         this.onExpired = onExpired
+        isWaiting = true
         setOnClickListener {
-            onUndo()
+            if (isWaiting) onUndo()
             hide()
         }
         contentDescription = message
         accessibilityPaneTitle = null
+        animate().cancel()
         visibility = VISIBLE
+        alpha = 0f
+        translationY = RISE_DP * resources.displayMetrics.density
+        animate().alpha(1f).translationY(0f).setDuration(SHOW_ANIMATION_MS).withEndAction(null)
         // Spoken once the menu that was open has finished closing.
         postDelayed({ if (visibility == VISIBLE && contentDescription == message) accessibilityPaneTitle = message }, SPEAK_AFTER_MS)
         bringToFront()
@@ -51,13 +56,26 @@ class UndoBar(context: Context) : TextView(context) {
     }
 
     private fun hide() {
-        if (visibility == GONE) return
-        removeCallbacks(expire)
-        visibility = GONE
-        onExpired()
+        if (!expireNow()) return
+        animate().alpha(0f).translationY(RISE_DP * resources.displayMetrics.density).setDuration(HIDE_ANIMATION_MS)
+            .withEndAction { visibility = GONE }
     }
 
+    /** Returns false when there was nothing to undo. */
+    private fun expireNow(): Boolean {
+        if (!isWaiting) return false
+        isWaiting = false
+        removeCallbacks(expire)
+        onExpired()
+        return true
+    }
+
+    private var isWaiting = false
+
     private companion object {
+        const val RISE_DP = 16f
+        const val SHOW_ANIMATION_MS = 180L
+        const val HIDE_ANIMATION_MS = 120L
         const val SHOW_MS = 8000
         const val SPOKEN_MS = 30_000
         const val SPEAK_AFTER_MS = 1000L
