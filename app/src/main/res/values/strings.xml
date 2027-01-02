@@ -75,6 +75,8 @@
     <string name="clear">Clear</string>
 
     <!-- Only spoken. -->
+    <string name="feed">Feed</string>
+    <string name="add_widget">Add widget</string>
     <string name="page_of">Page %1$d of %2$d</string>
     <string name="spoken_folder">%1$s, folder</string>
     <string name="spoken_removed">%1$s removed, undo</string>

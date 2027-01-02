@@ -13,7 +13,9 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import nl.sielcken.launcheroo.home.CellArea
+import nl.sielcken.launcheroo.home.FeedView
 import nl.sielcken.launcheroo.home.HomePager
+import nl.sielcken.launcheroo.home.HomeView
 import nl.sielcken.launcheroo.home.WidgetItem
 import nl.sielcken.launcheroo.widget.WidgetView
 import org.junit.After
@@ -23,6 +25,7 @@ import org.junit.runner.RunWith
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(AndroidJUnit4::class)
@@ -33,7 +36,7 @@ class HomeScreenTest {
 
     private val pager get() = activity.findViewById<HomePager>(R.id.home_pager)
     private val dock get() = activity.findViewById<ViewGroup>(R.id.dock)
-    private val firstPage get() = pager.getChildAt(0) as ViewGroup
+    private val firstPage get() = pager.pageAt(0) as ViewGroup
 
     @Before
     fun openHome() {
@@ -59,7 +62,7 @@ class HomeScreenTest {
 
     @Test
     fun homeIconsUseASevenByFourGridWithoutPadding() {
-        assertEquals(3, pager.childCount)
+        assertEquals(3, pager.pageCount)
         val icon = firstPage.getChildAt(0)
         assertEquals(0, icon.left)
         assertEquals(firstPage.width / 4f, icon.width.toFloat(), 1f)
@@ -72,8 +75,40 @@ class HomeScreenTest {
         val y = device.displayHeight / 3
         device.swipe(device.displayWidth * 4 / 5, y, device.displayWidth / 5, y, 10)
         waitUntil("page 2 is showing") { pager.currentPage == 1 && pager.scrollX == pager.width }
+        val home = activity.findViewById<HomeView>(R.id.home)
+        assertEquals(0.5f, onMain { home.pointAt(pager.width / 8f, home.height / 3f) }.x, 0.01f)
         device.pressBack()
         waitUntil("page 1 is showing") { pager.currentPage == 0 && pager.scrollX == 0 }
+    }
+
+    @Test
+    fun theFeedIsLeftOfHomeAndScrolls() {
+        val app = activity.application as LauncherApp
+        val feed = activity.findViewById<FeedView>(R.id.feed)
+        val grids = onMain { activity.findViewById<HomeView>(R.id.home).grids }
+        // Widgets that are not installed show a button, which is enough to scroll.
+        repeat(3) { i -> app.updateLayout { it.addToFeed(WidgetItem("test.feed/w$i"), 8, 8, grids) } }
+        try {
+            waitUntil("the widgets are in the feed") { feed.grid.childCount == 3 }
+            val y = device.displayHeight / 3
+            device.swipe(device.displayWidth / 5, y, device.displayWidth * 4 / 5, y, 10)
+            waitUntil("the feed is showing") { pager.showsFeed && pager.scrollX == -pager.width }
+            assertEquals(screenWidth(), feed.grid.getChildAt(0).width)
+            assertEquals(feed.grid.getChildAt(0).bottom, feed.grid.getChildAt(1).top)
+
+            swipeUp(fromY = device.displayHeight / 2)
+            waitUntil("the feed has scrolled") { feed.scrollY > 0 }
+            assertNull(device.findObject(By.res("search_field")), "Scrolling the feed opened search")
+
+            device.pressBack()
+            waitUntil("page 1 is showing") { pager.currentPage == 0 && pager.scrollX == 0 }
+        } finally {
+            app.updateLayout { now ->
+                now.feed.filter { (it.item as WidgetItem).provider.startsWith("test.feed/") }
+                    .fold(now) { layout, widget -> layout.remove(widget.id) }
+            }
+            waitUntil("the widgets are gone") { feed.grid.childCount == 0 }
+        }
     }
 
     @Test
@@ -170,7 +205,7 @@ class HomeScreenTest {
         val middle = Rect().also { pager.getBoundsOnScreenCompat(it) }
         openHomeMenu(middle)
         device.wait(Until.findObject(By.text("Add page")), 5_000).click()
-        waitUntil("the new page is showing") { pager.childCount == 2 && pager.currentPage == 1 }
+        waitUntil("the new page is showing") { pager.pageCount == 2 && pager.currentPage == 1 }
         device.pressBack()
         waitUntil("page 1 is showing") { pager.currentPage == 0 && pager.scrollX == 0 }
         openHomeMenu(middle)
@@ -186,7 +221,7 @@ class HomeScreenTest {
         longPress(app.visibleBounds)
         device.wait(Until.findObject(By.text("Add to home")), 5_000).click()
         waitUntil("the app is on a new page") {
-            pager.childCount == 3 && pager.currentPage == 2 && (pager.getChildAt(2) as ViewGroup).childCount == 1
+            pager.pageCount == 3 && pager.currentPage == 2 && (pager.pageAt(2) as ViewGroup).childCount == 1
         }
     }
 
@@ -213,14 +248,14 @@ class HomeScreenTest {
         app.updateLayout { full }
         try {
             waitUntil("the widgets fill the pages") {
-                pager.childCount == pages && firstPage.childCount == 1 && firstPage.getChildAt(0).run {
+                pager.pageCount == pages && firstPage.childCount == 1 && firstPage.getChildAt(0).run {
                     this is WidgetView && width == pager.width && height == pager.height
                 }
             }
             test()
         } finally {
             app.updateLayout { before }
-            waitUntil("the old layout is back") { pager.childCount == before.pages }
+            waitUntil("the old layout is back") { pager.pageCount == before.pages }
         }
     }
 

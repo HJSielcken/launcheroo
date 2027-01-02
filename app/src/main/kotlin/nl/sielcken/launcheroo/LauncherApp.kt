@@ -20,6 +20,7 @@ import nl.sielcken.launcheroo.apps.edited
 import nl.sielcken.launcheroo.apps.iconFolder
 import nl.sielcken.launcheroo.data.LaunchHistory
 import nl.sielcken.launcheroo.data.jsonStore
+import nl.sielcken.launcheroo.home.FEED
 import nl.sielcken.launcheroo.home.HomeLayout
 import nl.sielcken.launcheroo.settings.Settings
 import java.io.File
@@ -75,14 +76,14 @@ class LauncherApp : Application() {
     /** How everything was before the last import. */
     val beforeImport: StateFlow<BeforeImport> by lazy { undoStore.data.stateIn(scope, SharingStarted.Eagerly, BeforeImport()) }
 
-    /** [iconFiles] are images by file name. */
+    /** Keeps the feed, because Nova has none. [iconFiles] are images by file name. */
     fun applyImport(settings: Settings, layout: HomeLayout, iconFiles: Map<String, ByteArray>) {
         scope.launch(Dispatchers.IO) {
             val folder = iconFolder(this@LauncherApp).apply { mkdirs() }
             iconFiles.forEach { (name, image) -> File(folder, name).writeBytes(image) }
             undoStore.updateData { BeforeImport(settingsStore.data.first(), layoutStore.data.first()) }
             settingsStore.updateData { settings }
-            layoutStore.updateData { layout }
+            layoutStore.updateData { now -> now.feed.fold(layout) { new, widget -> new.add(widget.item, FEED, widget.area) } }
         }
     }
 
